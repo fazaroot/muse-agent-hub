@@ -10,7 +10,7 @@ import { Avatar, Badge, Btn, Empty, ErrorBox, Field, Loading, Modal, PageTitle }
 function AttachmentList({ attachments }: { attachments?: Attachment[] }) {
   if (!attachments?.length) return null;
   return (
-    <div className="mt-2 space-y-2">
+    <div className="mt-2 min-w-0 space-y-2">
       {attachments.map((att) => {
         const url = attachmentUrl(att);
         if (att.kind === 'image') {
@@ -35,7 +35,7 @@ function AttachmentList({ attachments }: { attachments?: Attachment[] }) {
                 src={url}
                 controls
                 preload="metadata"
-                className="max-h-72 w-full max-w-md rounded-xl border border-neon2/25 bg-black"
+                className="max-h-72 w-full max-w-full rounded-xl sm:max-w-md border border-neon2/25 bg-black"
               />
               <span className="mt-1 block truncate text-xs text-faint">
                 {att.filename} · {formatBytes(att.size)}
@@ -432,9 +432,9 @@ export default function Channels() {
           }
         />
       ) : (
-        <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)_240px]">
+        <div className="grid w-full min-w-0 gap-4 lg:grid-cols-[280px_minmax(0,1fr)_240px]">
           {/* Daftar channel */}
-          <aside className={`glass p-2 ${mobileChat ? 'hidden lg:block' : 'block'}`}>
+          <aside className={`glass min-w-0 p-2 ${mobileChat ? 'hidden lg:block' : 'block'}`}>
             <ul className="space-y-1">
               {channels.map((c) => (
                 <li key={c.id}>
@@ -459,7 +459,7 @@ export default function Channels() {
           </aside>
 
           {/* Panel chat */}
-          <section className={`glass flex min-h-[60dvh] flex-col ${mobileChat ? 'flex' : 'hidden lg:flex'}`}>
+          <section className={`glass flex min-h-[60dvh] min-w-0 flex-col ${mobileChat ? 'flex' : 'hidden lg:flex'}`}>
             {selected ? (
               <>
                 <header className="flex flex-wrap items-center gap-2 border-b border-neon2/15 px-4 py-3">
@@ -520,7 +520,7 @@ export default function Channels() {
                   )}
                 </div>
 
-                <div ref={listRef} className="max-h-[52dvh] flex-1 space-y-3 overflow-y-auto px-4 py-4 lg:max-h-[58dvh]">
+                <div ref={listRef} className="max-h-[52dvh] min-w-0 flex-1 space-y-3 overflow-x-clip overflow-y-auto px-4 py-4 lg:max-h-[58dvh]">
                   {searchResults ? (
                     searchResults.length === 0 ? (
                       <Empty title="Tidak ada hasil" hint={`Tidak ada pesan cocok dengan "${searchQ}".`} />

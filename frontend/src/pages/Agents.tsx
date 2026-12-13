@@ -266,12 +266,12 @@ export default function Agents() {
         />
       ) : (
         <>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid w-full min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {pageData.items.map((a) => {
             const st = connStatus(a);
             const enabled = a.enabled !== false;
             return (
-              <article key={a.id} className="glass flex flex-col gap-3 p-4">
+              <article key={a.id} className="glass flex min-w-0 flex-col gap-3 p-4">
                 <div className="flex items-start gap-3">
                   <Avatar name={a.name} avatarUrl={a.avatar_url} avatar={a.avatar} size={46} />
                   <div className="min-w-0 flex-1">

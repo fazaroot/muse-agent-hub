@@ -55,7 +55,7 @@ export function Badge({
     muted: 'bg-white/5 text-muted border-white/10',
   };
   return (
-    <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium ${styles[tone]}`}>
+    <span className={`inline-flex max-w-full items-center gap-1 truncate rounded-full border px-2 py-0.5 text-xs font-medium ${styles[tone]}`}>
       {children}
     </span>
   );
@@ -146,7 +146,7 @@ export function Pagination({
 }) {
   if (totalPages <= 1) return null;
   return (
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+    <div className="mt-4 flex w-full min-w-0 flex-wrap items-center justify-between gap-3">
       <p className="text-sm text-muted" aria-live="polite">
         Halaman {page} dari {totalPages} · menampilkan {start}–{end} dari {total}
       </p>
@@ -225,7 +225,7 @@ export function Modal({
       onClick={onClose}
     >
       <div
-        className={`glass max-h-[92dvh] w-full overflow-y-auto rounded-b-none p-5 sm:rounded-b-glass ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
+        className={`glass max-h-[92dvh] w-full min-w-0 overflow-x-clip overflow-y-auto rounded-b-none p-5 sm:rounded-b-glass ${wide ? 'sm:max-w-2xl' : 'sm:max-w-md'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -256,8 +256,8 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 
 export function PageTitle({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-      <div>
+    <div className="mb-5 flex w-full min-w-0 flex-wrap items-end justify-between gap-3">
+      <div className="min-w-0">
         <h1 className="text-2xl font-extrabold tracking-tight text-fg">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
       </div>

@@ -61,7 +61,7 @@ export default function Dashboard() {
     : [];
 
   return (
-    <div>
+    <div className="w-full min-w-0">
       <PageTitle
         title="Dasbor"
         subtitle="Ringkasan asli dari backend Muse Agent Hub"
@@ -72,7 +72,7 @@ export default function Dashboard() {
         }
       />
 
-      <div className="glass mb-5 flex flex-wrap items-center gap-3 p-4">
+      <div className="glass mb-5 flex w-full min-w-0 flex-wrap items-center gap-3 p-4">
         <span className={`h-3 w-3 rounded-full ${health && !healthError ? 'bg-ok pulse-dot' : 'bg-err'}`} />
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-fg">
@@ -97,18 +97,18 @@ export default function Dashboard() {
         <ErrorBox message={error} onRetry={() => void load()} />
       ) : data ? (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+          <div className="grid w-full min-w-0 grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {stats.map((s) => (
-              <Link key={s.label} to={s.to} className="glass p-4 transition hover:shadow-neon">
+              <Link key={s.label} to={s.to} className="glass min-w-0 p-4 transition hover:shadow-neon">
                 <p className="text-3xl font-extrabold text-neon3">{s.value}</p>
                 <p className="mt-1 text-sm text-muted">{s.label}</p>
               </Link>
             ))}
           </div>
 
-          <div className="mt-5 grid gap-5 lg:grid-cols-2">
-            <section className="glass p-4">
-              <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="mt-5 grid w-full min-w-0 gap-5 lg:grid-cols-2">
+            <section className="glass min-w-0 p-4">
+              <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
                 <h2 className="font-bold text-fg">Pesan terbaru</h2>
                 <Link to="/channels" className="text-xs font-semibold text-neon3 hover:underline">
                   Lihat channel →
@@ -121,10 +121,10 @@ export default function Dashboard() {
                   {data.recent_messages.slice(0, 5).map((m) => {
                     const agent = senderAgent(m);
                     return (
-                      <li key={m.id} className="border-b border-white/5 last:border-0">
+                      <li key={m.id} className="min-w-0 border-b border-white/5 last:border-0">
                         <Link
                           to={m.channel_id ? `/channels?channel=${encodeURIComponent(m.channel_id)}` : '/channels'}
-                          className="flex items-center gap-2.5 rounded-lg px-1.5 py-2 transition hover:bg-neon/10"
+                          className="flex w-full min-w-0 items-center gap-2.5 rounded-lg px-1.5 py-2 transition hover:bg-neon/10"
                         >
                           <Avatar
                             name={m.sender_name ?? agent?.name}
@@ -138,7 +138,7 @@ export default function Dashboard() {
                               <span className="text-muted"> · {snippet(m)}</span>
                             </span>
                           </span>
-                          <span className="shrink-0 text-xs text-faint">
+                          <span className="shrink-0 whitespace-nowrap text-xs text-faint">
                             {formatRelative(m.created_at)}
                           </span>
                         </Link>
@@ -149,7 +149,7 @@ export default function Dashboard() {
               )}
             </section>
 
-            <section className="glass p-4">
+            <section className="glass min-w-0 p-4">
               <h2 className="mb-3 font-bold text-fg">Tugas terbaru</h2>
               {data.recent_tasks.length === 0 ? (
                 <Empty
@@ -164,7 +164,7 @@ export default function Dashboard() {
               ) : (
                 <ul className="space-y-2">
                   {data.recent_tasks.slice(0, 8).map((t) => (
-                    <li key={t.id} className="glass-soft flex items-center justify-between gap-2 px-3 py-2.5">
+                    <li key={t.id} className="glass-soft flex min-w-0 items-center justify-between gap-2 px-3 py-2.5">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-fg">{t.title ?? '(tanpa judul)'}</p>
                         <p className="text-xs text-faint">{formatTime(t.created_at)}</p>

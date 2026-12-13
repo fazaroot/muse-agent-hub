@@ -87,12 +87,12 @@ export default function Mcp() {
         />
       ) : (
         <>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid w-full min-w-0 gap-4 sm:grid-cols-2">
           {pageData.items.map((c, i) => {
             const online = c.status === 'connected' || c.status === 'online' || isOnline(c.last_seen_at);
             const agent = agents.find((a) => a.id === c.agent_id);
             return (
-              <article key={c.agent_id ?? i} className="glass p-4">
+              <article key={c.agent_id ?? i} className="glass min-w-0 p-4">
                 <div className="flex items-center gap-3">
                   <Avatar
                     name={c.agent_name ?? agent?.name}
@@ -131,7 +131,7 @@ export default function Mcp() {
         </>
       )}
 
-      <section className="glass mt-6 space-y-4 p-5">
+      <section className="glass min-w-0 mt-6 space-y-4 p-5">
         <h2 className="font-bold text-fg">Cara menghubungkan klien MCP</h2>
         <ol className="list-decimal space-y-2 pl-5 text-sm text-muted">
           <li>

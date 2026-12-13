@@ -219,7 +219,7 @@ function LocalServerCard() {
 
   if (!native) {
     return (
-      <section className="glass mt-5 space-y-4 p-5">
+      <section className="glass min-w-0 mt-5 space-y-4 p-5">
         <h2 className="font-bold text-fg">Server Lokal</h2>
         <p className="text-sm leading-relaxed text-muted">
           Mode <b className="text-fg">Di perangkat ini</b> hanya tersedia di APK Android Muse
@@ -248,7 +248,7 @@ function LocalServerCard() {
 
   const running = status?.running ?? false;
   return (
-    <section className="glass mt-5 space-y-4 p-5">
+    <section className="glass min-w-0 mt-5 space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="font-bold text-fg">Server Lokal</h2>
         {status === null && !statusError ? (
@@ -521,9 +521,9 @@ export default function Settings() {
     <div className="mx-auto max-w-2xl">
       <PageTitle title="Pengaturan" subtitle="Mode backend dan koneksi Muse Agent Hub" />
 
-      <section className="glass space-y-4 p-5">
+      <section className="glass min-w-0 space-y-4 p-5">
         <h2 className="font-bold text-fg">Mode Backend</h2>
-        <div className="grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Mode Backend">
+        <div className="grid w-full min-w-0 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Mode Backend">
           {modeOptions.map((opt) => {
             const active = backendMode === opt.value;
             return (
@@ -566,7 +566,7 @@ export default function Settings() {
 
       <LocalServerCard />
 
-      <section className="glass mt-5 space-y-4 p-5">
+      <section className="glass min-w-0 mt-5 space-y-4 p-5">
         <h2 className="font-bold text-fg">Koneksi remote</h2>
         <p className="text-sm text-muted">
           Untuk mode Remote server: masukkan alamat backend dan admin token dari konfigurasi
@@ -619,7 +619,7 @@ export default function Settings() {
         {testState === 'fail' && <p className="text-sm text-err">{testMsg}</p>}
       </section>
 
-      <section className="glass mt-5 space-y-4 p-5">
+      <section className="glass min-w-0 mt-5 space-y-4 p-5">
         <h2 className="font-bold text-fg">Pengaturan server</h2>
         {!adminToken ? (
           <p className="text-sm text-muted">
@@ -633,7 +633,7 @@ export default function Settings() {
           <ErrorBox message={serverError} onRetry={() => void loadServer()} />
         ) : server ? (
           <>
-            <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid w-full min-w-0 gap-4 sm:grid-cols-3">
               <Field label="Kedalaman balasan maks (max_depth)">
                 <input
                   className="input"

@@ -108,7 +108,7 @@ export default function Deploy() {
         }
       />
 
-      <section className="glass mb-5 p-5">
+      <section className="glass min-w-0 mb-5 p-5">
         <h2 className="font-bold text-fg">Deploy situs static</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted">
           Upload <b className="text-fg">.zip</b> berisi HTML/CSS/JS (dengan index.html) atau satu
@@ -207,11 +207,11 @@ export default function Deploy() {
         />
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="grid w-full min-w-0 gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {pageData.items.map((site) => {
               const url = siteUrl(site);
               return (
-                <article key={site.slug} className="glass flex flex-col gap-3 p-4">
+                <article key={site.slug} className="glass min-w-0 flex flex-col gap-3 p-4">
                   <div className="flex items-start justify-between gap-2">
                     <p className="min-w-0 truncate font-bold text-fg">
                       {site.name ?? site.slug}

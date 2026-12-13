@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+// Regresi overflow horizontal di HP (screenshot POCO M6 v0.3.0):
+// header mobile + card dasbor melebar keluar viewport. Test ini menjaga
+// pola min-w-0/truncate/overflow-x-clip yang memperbaikinya tetap ada.
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+
+test('CSS global: overflow-x clip dan media max-width 100%', () => {
+  const css = read('../index.css');
+  assert.match(css, /overflow-x:\s*clip/);
+  assert.match(css, /img,\s*\nvideo\s*\{\s*\n\s*max-width:\s*100%/);
+  assert.match(css, /box-sizing:\s*border-box/);
+});
+
+test('Layout mobile: header dan pill status bisa menyusut (min-w-0/truncate)', () => {
+  const layout = read('../components/Layout.tsx');
+  assert.match(layout, /StatusPill compact/);
+  assert.match(layout, /glass flex w-full min-w-0 items-center justify-between/);
+  assert.match(layout, /truncate font-extrabold text-fg">Muse Agent Hub/);
+  assert.match(layout, /main className="w-full min-w-0 flex-1 overflow-x-clip/);
+});
+
+test('Dasbor: grid, section, dan baris pesan terbaru min-w-0 + truncate', () => {
+  const dash = read('../pages/Dashboard.tsx');
+  assert.match(dash, /grid w-full min-w-0 grid-cols-2/);
+  assert.match(dash, /section className="glass min-w-0 p-4"/);
+  assert.match(dash, /flex w-full min-w-0 items-center gap-2\.5/);
+  assert.match(dash, /block truncate text-sm text-fg/);
+  assert.match(dash, /shrink-0 whitespace-nowrap text-xs text-faint/);
+});
+
+test('Halaman grid lain: container dan card min-w-0', () => {
+  for (const page of ['Agents', 'Mcp', 'Tasks', 'Deploy', 'Settings']) {
+    const src = read(`../pages/${page}.tsx`);
+    assert.match(src, /grid w-full min-w-0/, `${page} grid harus min-w-0`);
+    assert.match(src, /glass[^"]*min-w-0/, `${page} card harus min-w-0`);
+  }
+  const channels = read('../pages/Channels.tsx');
+  assert.match(channels, /grid w-full min-w-0 gap-4 lg:grid-cols/);
+  assert.match(channels, /overflow-x-clip overflow-y-auto/);
+});

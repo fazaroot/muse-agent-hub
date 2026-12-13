@@ -21,17 +21,17 @@ function NavIcon({ d }: { d: string }) {
   );
 }
 
-function StatusPill() {
+function StatusPill({ compact = false }: { compact?: boolean }) {
   const health = useStore((s) => s.health);
   const healthError = useStore((s) => s.healthError);
   const wsStatus = useStore((s) => s.wsStatus);
   const ok = Boolean(health) && !healthError;
   return (
-    <div className="glass-soft flex items-center gap-2 px-3 py-1.5 text-xs">
+    <div className="glass-soft flex min-w-0 shrink items-center gap-2 px-3 py-1.5 text-xs">
       <span className={`h-2.5 w-2.5 rounded-full ${ok ? 'bg-ok pulse-dot' : 'bg-err'}`} />
-      <span className="text-muted">{ok ? `Server online${health?.version ? ` · v${health.version}` : ''}` : 'Server tidak terjangkau'}</span>
-      <span className="text-faint">|</span>
-      <span className={wsStatus === 'open' ? 'text-ok' : 'text-warn'}>
+      <span className="truncate text-muted">{ok ? `Server online${health?.version ? ` · v${health.version}` : ''}` : 'Server tidak terjangkau'}</span>
+      <span className={`text-faint ${compact ? 'hidden min-[480px]:inline' : ''}`}>|</span>
+      <span className={`${compact ? 'hidden min-[480px]:inline' : ''} whitespace-nowrap ${wsStatus === 'open' ? 'text-ok' : 'text-warn'}`}>
         WS {wsStatus === 'open' ? 'terhubung' : wsStatus === 'connecting' ? 'menyambung…' : 'terputus'}
       </span>
     </div>
@@ -40,7 +40,7 @@ function StatusPill() {
 
 export default function Layout() {
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-[1400px]">
+    <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[1400px] overflow-x-clip">
       {/* Sidebar desktop */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col gap-2 p-4 md:flex">
         <div className="glass flex items-center gap-3 p-4">
@@ -72,19 +72,19 @@ export default function Layout() {
         <StatusPill />
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex w-full min-w-0 flex-1 flex-col">
         {/* Header mobile */}
-        <header className="safe-top sticky top-0 z-40 px-3 pt-3 md:hidden">
-          <div className="glass flex items-center justify-between gap-2 px-3 py-2">
-            <div className="flex items-center gap-2">
+        <header className="safe-top sticky top-0 z-40 w-full min-w-0 px-3 pt-3 md:hidden">
+          <div className="glass flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2">
               <Logo size={32} />
-              <p className="font-extrabold text-fg">Muse Agent Hub</p>
+              <p className="truncate font-extrabold text-fg">Muse Agent Hub</p>
             </div>
-            <StatusPill />
+            <StatusPill compact />
           </div>
         </header>
 
-        <main className="min-w-0 flex-1 px-3 pb-28 pt-4 sm:px-5 md:pb-8 md:pt-6">
+        <main className="w-full min-w-0 flex-1 overflow-x-clip px-3 pb-28 pt-4 sm:px-5 md:pb-8 md:pt-6">
           <Outlet />
         </main>
       </div>
@@ -94,14 +94,14 @@ export default function Layout() {
         className="safe-bottom fixed inset-x-0 bottom-0 z-40 px-2 pb-2 md:hidden"
         aria-label="Navigasi utama"
       >
-        <div className="glass flex items-stretch justify-between px-1 py-1.5">
+        <div className="glass flex w-full min-w-0 items-stretch justify-between px-1 py-1.5">
           {NAV.map((n) => (
             <NavLink
               key={n.to}
               to={n.to}
               end={n.to === '/'}
               className={({ isActive }) =>
-                `flex flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition ${
+                `flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-medium transition ${
                   isActive ? 'bg-neon/20 text-neon3' : 'text-muted'
                 }`
               }

@@ -202,9 +202,9 @@ export default function Tasks() {
           action={<Btn onClick={() => setFormOpen(true)}>Buat tugas</Btn>}
         />
       ) : (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="grid w-full min-w-0 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {visible.map((t) => (
-            <article key={t.id} className="glass flex flex-col gap-3 p-4">
+            <article key={t.id} className="glass min-w-0 flex flex-col gap-3 p-4">
               <div className="flex items-start justify-between gap-2">
                 <p className="min-w-0 font-bold text-fg">{t.title ?? '(tanpa judul)'}</p>
                 <Badge tone={statusTone(t.status)}>{t.status ?? 'pending'}</Badge>
@@ -260,7 +260,7 @@ export default function Tasks() {
             <Field label="Deskripsi">
               <textarea className="input" rows={4} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Detail pekerjaan dan hasil yang diharapkan" />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid w-full min-w-0 gap-4 sm:grid-cols-2">
               <Field label="Prioritas">
                 <select className="input" value={form.priority} onChange={(e) => setForm({ ...form, priority: e.target.value })}>
                   {PRIORITIES.map((p) => (

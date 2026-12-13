@@ -86,9 +86,9 @@ export default function Logs() {
           }
         />
       ) : (
-        <ul className="space-y-2">
+        <ul className="min-w-0 space-y-2">
           {logs.map((l) => (
-            <li key={l.id} className="glass flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
+            <li key={l.id} className="glass flex min-w-0 flex-col gap-1 px-4 py-3 sm:flex-row sm:items-center sm:gap-3">
               <Badge tone="neon">{l.action ?? 'event'}</Badge>
               <div className="min-w-0 flex-1">
                 <p className="break-words text-sm text-fg">{l.detail ?? '-'}</p>
