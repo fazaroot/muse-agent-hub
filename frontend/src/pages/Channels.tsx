@@ -36,6 +36,9 @@ export default function Channels() {
   const [membersOpen, setMembersOpen] = useState(false);
 
   const listRef = useRef<HTMLDivElement>(null);
+  // Guard sinkron: state `sending` belum tentu ter-render saat klik kedua
+  // masuk, ref langsung berubah di klik pertama.
+  const sendingRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const selected = useMemo(
@@ -153,12 +156,17 @@ export default function Channels() {
           .slice(0, 6);
 
   async function send() {
-    if (!selectedId || !draft.trim() || sending) return;
+    if (!selectedId || !draft.trim() || sendingRef.current) return;
+    sendingRef.current = true;
     setSending(true);
     setMsgError(null);
     try {
-      const res = await api.sendMessage(selectedId, draft.trim(), replyTo?.id);
-      const msg = (res as { message?: Message })?.message ?? (res as Message);
+      const clientMsgId =
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `ui-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const res = await api.sendMessage(selectedId, draft.trim(), replyTo?.id, clientMsgId);
+      const msg = res.message;
       if (msg && msg.id) {
         appendMessage({ ...msg, channel_id: msg.channel_id ?? selectedId });
       } else {
@@ -170,6 +178,7 @@ export default function Channels() {
     } catch (e) {
       setMsgError(e instanceof Error ? e.message : 'Gagal mengirim pesan');
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   }

@@ -1,4 +1,5 @@
 import { cleanBackendUrl, useStore } from '../store/useStore';
+import { normalizeMessage, normalizeMessages } from './messages';
 import type {
   Agent,
   Channel,
@@ -102,7 +103,7 @@ export const api = {
       messages_total: num(d.messages_total ?? d.total_messages ?? d.message_count),
       tasks_total: num(d.tasks_total ?? d.total_tasks ?? d.task_count),
       tasks_open: num(d.tasks_open ?? d.open_tasks ?? ((d.tasks_by_status as Json | undefined) ? num((d.tasks_by_status as Json).pending) + num((d.tasks_by_status as Json).in_progress) : 0)),
-      recent_messages: normalizeList<Message>(d.recent_messages ?? d, 'recent_messages', 'messages'),
+      recent_messages: normalizeMessages(normalizeList<Message>(d.recent_messages ?? d, 'recent_messages', 'messages')),
       recent_tasks: normalizeList<TaskItem>(d.recent_tasks ?? d, 'recent_tasks', 'tasks'),
     };
   },
@@ -146,21 +147,37 @@ export const api = {
       `/api/channels/${encodeURIComponent(channelId)}/members/${encodeURIComponent(agentId)}`,
     ),
   async messages(channelId: string, limit = 100): Promise<Message[]> {
-    return normalizeList<Message>(
-      await get(`/api/channels/${encodeURIComponent(channelId)}/messages?limit=${limit}`),
-      'messages',
+    return normalizeMessages(
+      normalizeList<Message>(
+        await get(`/api/channels/${encodeURIComponent(channelId)}/messages?limit=${limit}`),
+        'messages',
+      ),
     );
   },
-  sendMessage: (channelId: string, content: string, replyToId?: string) =>
-    post<Message | { message?: Message }>(
+  async sendMessage(
+    channelId: string,
+    content: string,
+    replyToId?: string,
+    clientMsgId?: string,
+  ): Promise<{ message?: Message }> {
+    const res = await post<Message | { message?: Message }>(
       `/api/channels/${encodeURIComponent(channelId)}/messages`,
-      replyToId ? { content, reply_to_id: replyToId } : { content },
-    ),
+      {
+        content,
+        ...(replyToId ? { reply_to_id: Number(replyToId) || replyToId } : {}),
+        ...(clientMsgId ? { client_msg_id: clientMsgId } : {}),
+      },
+    );
+    const msg = (res as { message?: Message })?.message ?? (res as Message);
+    return msg && msg.id != null ? { message: normalizeMessage(msg) } : {};
+  },
   async searchMessages(q: string): Promise<Message[]> {
-    return normalizeList<Message>(
-      await get(`/api/messages/search?q=${encodeURIComponent(q)}`),
-      'messages',
-      'results',
+    return normalizeMessages(
+      normalizeList<Message>(
+        await get(`/api/messages/search?q=${encodeURIComponent(q)}`),
+        'messages',
+        'results',
+      ),
     );
   },
   markRead: (messageId: string) =>
@@ -200,8 +217,22 @@ export const api = {
   deleteTask: (id: string) => del<Json>(`/api/tasks/${encodeURIComponent(id)}`),
 
   // ---- Logs, settings, MCP ----
-  async logs(): Promise<LogEntry[]> {
-    return normalizeList<LogEntry>(await get('/api/logs'), 'logs');
+  async logs(
+    limit = 10,
+    offset = 0,
+    q = '',
+  ): Promise<{ logs: LogEntry[]; total: number }> {
+    const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (q.trim()) params.set('q', q.trim());
+    const d = await get<Json>(`/api/logs?${params.toString()}`);
+    const logs = normalizeList<LogEntry>(d, 'logs').map((l) => ({
+      ...l,
+      id: String(l.id),
+      actor: l.actor ?? (l.actor_id as string | undefined),
+      detail: l.detail ?? (l.details as string | undefined),
+    }));
+    const total = typeof d?.total === 'number' ? d.total : logs.length;
+    return { logs, total };
   },
   async serverSettings(): Promise<ServerSettings> {
     const d = await get<Json>('/api/settings');

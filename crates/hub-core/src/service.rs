@@ -600,24 +600,58 @@ impl Hub {
 
     // ---------- logs / dashboard ----------
     pub fn list_logs(&self, limit: i64) -> HubResult<Vec<AuditLogView>> {
+        Ok(self.list_logs_page(limit, 0, None)?.0)
+    }
+
+    /// Satu halaman log + total keseluruhan (untuk pagination Previous/Next).
+    /// `query` menyaring actor/action/details secara case-insensitive.
+    pub fn list_logs_page(
+        &self,
+        limit: i64,
+        offset: i64,
+        query: Option<&str>,
+    ) -> HubResult<(Vec<AuditLogView>, i64)> {
         let conn = self.conn.lock().unwrap();
+        let like = query
+            .map(|q| q.trim())
+            .filter(|q| !q.is_empty())
+            .map(|q| format!("%{}%", q.replace('%', "").replace('_', "")));
+        let total: i64 = match &like {
+            Some(like) => conn.query_row(
+                "SELECT COUNT(*) FROM audit_logs
+                 WHERE actor_id LIKE ?1 COLLATE NOCASE
+                    OR action LIKE ?1 COLLATE NOCASE
+                    OR details LIKE ?1 COLLATE NOCASE",
+                [like],
+                |r| r.get(0),
+            )?,
+            None => conn.query_row("SELECT COUNT(*) FROM audit_logs", [], |r| r.get(0))?,
+        };
         let mut stmt = conn.prepare(
             "SELECT id,actor_type,actor_id,action,entity_type,entity_id,details,created_at
-             FROM audit_logs ORDER BY id DESC LIMIT ?1",
+             FROM audit_logs
+             WHERE (?1 IS NULL
+                    OR actor_id LIKE ?1 COLLATE NOCASE
+                    OR action LIKE ?1 COLLATE NOCASE
+                    OR details LIKE ?1 COLLATE NOCASE)
+             ORDER BY id DESC LIMIT ?2 OFFSET ?3",
         )?;
-        let rows = stmt.query_map([limit.clamp(1, 1000)], |r| {
-            Ok(AuditLogView {
-                id: r.get(0)?,
-                actor_type: r.get(1)?,
-                actor_id: r.get(2)?,
-                action: r.get(3)?,
-                entity_type: r.get(4)?,
-                entity_id: r.get(5)?,
-                details: r.get(6)?,
-                created_at: r.get(7)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let rows = stmt.query_map(
+            params![like, limit.clamp(1, 1000), offset.max(0)],
+            |r| {
+                Ok(AuditLogView {
+                    id: r.get(0)?,
+                    actor_type: r.get(1)?,
+                    actor_id: r.get(2)?,
+                    action: r.get(3)?,
+                    entity_type: r.get(4)?,
+                    entity_id: r.get(5)?,
+                    details: r.get(6)?,
+                    created_at: r.get(7)?,
+                })
+            },
+        )?;
+        Ok((rows.collect::<Result<_, _>>()?, total))
     }
 }
 

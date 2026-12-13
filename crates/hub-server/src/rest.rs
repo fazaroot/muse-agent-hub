@@ -27,6 +27,7 @@ fn map<T>(r: HubResult<T>, f: impl FnOnce(T) -> Value) -> ApiResult {
 #[derive(Deserialize, Default)]
 pub struct LimitQuery {
     pub limit: Option<i64>,
+    pub offset: Option<i64>,
     pub before_id: Option<i64>,
     pub q: Option<String>,
 }
@@ -477,7 +478,12 @@ pub async fn list_logs(
     Query(q): Query<LimitQuery>,
 ) -> ApiResult {
     require_admin(&state, &headers)?;
-    map(state.hub.list_logs(q.limit.unwrap_or(100)), |logs| json!({ "logs": logs }))
+    let limit = q.limit.unwrap_or(100).clamp(1, 1000);
+    let offset = q.offset.unwrap_or(0).max(0);
+    map(
+        state.hub.list_logs_page(limit, offset, q.q.as_deref()),
+        |(logs, total)| json!({ "logs": logs, "total": total, "limit": limit, "offset": offset }),
+    )
 }
 
 pub async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> ApiResult {

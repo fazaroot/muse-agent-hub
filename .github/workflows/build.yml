@@ -26,9 +26,10 @@ jobs:
       # saat target Android, build .so-nya ada di job build-android).
       - name: Cargo test
         run: cargo test --workspace
-      - name: Frontend build
+      - name: Frontend test + build
         run: |
           npm --prefix frontend ci
+          npm --prefix frontend test
           npm --prefix frontend run build
       - name: Python client syntax check
         run: python3 -m py_compile tools/agent_client.py

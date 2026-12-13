@@ -384,6 +384,22 @@ async fn full_hub_flow() {
     let (status, v) = srv.rest("GET", "/api/logs?limit=50", None).await;
     assert_eq!(status, 200);
     assert!(!v["logs"].as_array().unwrap().is_empty());
+    // Pagination log: limit/offset/total + filter q.
+    let total = v["total"].as_i64().unwrap();
+    assert!(total >= 2);
+    let (status, page1) = srv.rest("GET", "/api/logs?limit=1&offset=0", None).await;
+    assert_eq!(status, 200);
+    assert_eq!(page1["logs"].as_array().unwrap().len(), 1);
+    assert_eq!(page1["total"].as_i64().unwrap(), total);
+    let (status, page2) = srv.rest("GET", "/api/logs?limit=1&offset=1", None).await;
+    assert_eq!(status, 200);
+    assert_ne!(page1["logs"][0]["id"], page2["logs"][0]["id"]);
+    let (status, filtered) = srv
+        .rest("GET", "/api/logs?limit=10&offset=0&q=zzz-tidak-ada", None)
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(filtered["total"].as_i64().unwrap(), 0);
+    assert!(filtered["logs"].as_array().unwrap().is_empty());
     let (status, v) = srv.rest("GET", "/api/mcp/connections", None).await;
     assert_eq!(status, 200);
     assert!(!v["connections"].as_array().unwrap().is_empty());

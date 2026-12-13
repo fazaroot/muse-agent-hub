@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { isNative } from '../lib/hubBackend';
+import { dedupeMessages, normalizeMessage } from '../lib/messages';
 import type { Agent, Channel, Health, Message } from '../lib/types';
 
 const LS_BACKEND = 'mah.backendUrl';
@@ -151,12 +152,20 @@ export const useStore = create<State>((set) => ({
   setAgents: (agents) => set({ agents }),
   setChannels: (channels) => set({ channels }),
   setMessages: (channelId, msgs) =>
-    set((s) => ({ messagesByChannel: { ...s.messagesByChannel, [channelId]: msgs } })),
-  appendMessage: (msg) =>
+    set((s) => ({
+      messagesByChannel: {
+        ...s.messagesByChannel,
+        [channelId]: dedupeMessages(msgs.map(normalizeMessage)),
+      },
+    })),
+  appendMessage: (rawMsg) =>
     set((s) => {
+      const msg = normalizeMessage(rawMsg);
       if (!msg.channel_id) return s;
       const list = s.messagesByChannel[msg.channel_id] ?? [];
-      if (list.some((m) => m.id === msg.id)) return s;
+      // Bandingkan sebagai string: id REST angka vs id WS string adalah
+      // pesan yang sama (akar bug pesan dobel v0.2.0).
+      if (list.some((m) => String(m.id) === msg.id)) return s;
       return {
         messagesByChannel: {
           ...s.messagesByChannel,
