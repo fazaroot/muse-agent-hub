@@ -1,4 +1,4 @@
-# Muse Agent Hub v0.4.1 — backend Cloudflare Worker + D1.
+# Muse Agent Hub v0.4.2 — backend Cloudflare Worker + D1.
 # Satu dari tiga rumah server (perangkat .so / VPS-instabox Rust / Worker+D1);
 # datanya terpisah, hanya satu yang aktif dipakai aplikasi pada satu waktu.
 #

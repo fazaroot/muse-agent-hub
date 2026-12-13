@@ -1,4 +1,4 @@
-// Muse Agent Hub v0.4.1 — backend Cloudflare Worker + D1.
+// Muse Agent Hub v0.4.2 — backend Cloudflare Worker + D1.
 //
 // Paritas API dengan backend Rust (crates/hub-server + hub-core): REST /api/*
 // untuk dashboard React yang sama, MCP Streamable HTTP POST /mcp (17 tool),
@@ -23,7 +23,7 @@ export interface Env {
   HUB_BACKEND?: string;
 }
 
-const VERSION = "0.4.1";
+const VERSION = "0.4.2";
 const BACKEND = "cloudflare-worker-d1";
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_R2 = 25 * 1024 * 1024;

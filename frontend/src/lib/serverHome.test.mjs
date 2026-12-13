@@ -12,8 +12,8 @@ import {
   normalizeCapabilities,
 } from './serverHome.js';
 
-test('versi aplikasi 0.4.1 dan preset VPS adalah instabox Astr', () => {
-  assert.equal(APP_VERSION, '0.4.1');
+test('versi aplikasi 0.4.2 dan preset VPS adalah instabox Astr', () => {
+  assert.equal(APP_VERSION, '0.4.2');
   assert.equal(
     VPS_PRESET_URL,
     'https://18787-agqxtdpn5ej4wiz2dpyeylpitq.instabox.tech',

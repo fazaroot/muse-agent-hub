@@ -85,6 +85,9 @@ export default function Channels() {
   const setMessages = useStore((s) => s.setMessages);
   const appendMessage = useStore((s) => s.appendMessage);
   const tickChannels = useStore((s) => s.tickChannels);
+  const setActiveChannelId = useStore((s) => s.setActiveChannelId);
+  const pendingDockAction = useStore((s) => s.pendingDockAction);
+  const requestDockAction = useStore((s) => s.requestDockAction);
   const health = useStore((s) => s.health);
   const backendMode = useStore((s) => s.backendMode);
   const wsStatus = useStore((s) => s.wsStatus);
@@ -194,6 +197,31 @@ export default function Channels() {
   useEffect(() => {
     if (selectedId) void loadMessages(selectedId);
   }, [selectedId, loadMessages]);
+
+  // Floating Dock tahu channel aktif dari sini.
+  useEffect(() => {
+    setActiveChannelId(selectedId);
+  }, [selectedId, setActiveChannelId]);
+
+  // Aksi cepat dock: lempar ide membuka modal yang sudah ada,
+  // lampiran memicu pemilih file composer yang sudah ada.
+  useEffect(() => {
+    if (!pendingDockAction || !selected) return;
+    const action = pendingDockAction;
+    requestDockAction(null);
+    setMobileChat(true);
+    if (action === 'lempar') {
+      openLempar();
+    } else if (attachmentsSupported) {
+      fileInputRef.current?.click();
+    } else {
+      setMsgError(
+        'Lampiran file tidak didukung backend rumah server ini, jadi pemilih file tidak dibuka.',
+      );
+    }
+    // openLempar stabil secara perilaku; cukup picu saat aksi/channel berubah.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingDockAction, selected, attachmentsSupported, requestDockAction]);
 
   // Tick naik dari event WS maupun polling berkala (rumah Worker):
   // segarkan pesan channel aktif tanpa spinner.

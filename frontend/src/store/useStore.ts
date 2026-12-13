@@ -85,6 +85,10 @@ interface State {
   wsStatus: WsStatus;
   agents: Agent[];
   channels: Channel[];
+  /** Channel chat aktif terakhir (dipakai Floating Dock). */
+  activeChannelId: string | null;
+  /** Aksi dock yang menunggu dieksekusi halaman Channel. */
+  pendingDockAction: 'lempar' | 'lampiran' | null;
   messagesByChannel: Record<string, Message[]>;
   /** Counter dinaikkan event WS/polling agar halaman memuat ulang datanya. */
   tickDashboard: number;
@@ -105,6 +109,8 @@ interface State {
   setWsStatus: (s: WsStatus) => void;
   setAgents: (a: Agent[]) => void;
   setChannels: (c: Channel[]) => void;
+  setActiveChannelId: (id: string | null) => void;
+  requestDockAction: (action: 'lempar' | 'lampiran' | null) => void;
   setMessages: (channelId: string, msgs: Message[]) => void;
   appendMessage: (msg: Message) => void;
   bump: (kind: 'dashboard' | 'tasks' | 'agents' | 'channels') => void;
@@ -160,6 +166,8 @@ export const useStore = create<State>((set) => ({
   wsStatus: 'off',
   agents: [],
   channels: [],
+  activeChannelId: null,
+  pendingDockAction: null,
   messagesByChannel: {},
   tickDashboard: 0,
   tickTasks: 0,
@@ -181,6 +189,8 @@ export const useStore = create<State>((set) => ({
         // tidak tampil seolah milik rumah baru.
         agents: [],
         channels: [],
+        activeChannelId: null,
+        pendingDockAction: null,
         messagesByChannel: {},
         tickDashboard: s.tickDashboard + 1,
         tickTasks: s.tickTasks + 1,
@@ -235,6 +245,8 @@ export const useStore = create<State>((set) => ({
   setWsStatus: (wsStatus) => set({ wsStatus }),
   setAgents: (agents) => set({ agents }),
   setChannels: (channels) => set({ channels }),
+  setActiveChannelId: (activeChannelId) => set({ activeChannelId }),
+  requestDockAction: (pendingDockAction) => set({ pendingDockAction }),
   setMessages: (channelId, msgs) =>
     set((s) => ({
       messagesByChannel: {

@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router-dom';
 import { APP_VERSION, homeShort } from '../lib/serverHome';
 import { useStore } from '../store/useStore';
+import FloatingDock from './FloatingDock';
 import { Logo } from './ui';
 
 const NAV = [
@@ -138,6 +139,8 @@ export default function Layout() {
           ))}
         </div>
       </nav>
+
+      <FloatingDock />
     </div>
   );
 }

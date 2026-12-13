@@ -776,7 +776,7 @@ export default function Settings() {
         subtitle={`Rumah server & koneksi Muse Agent Hub · aplikasi v${APP_VERSION}`}
       />
 
-      <section className="glass min-w-0 space-y-4 p-5">
+      <section id="rumah-server" className="glass min-w-0 scroll-mt-24 space-y-4 p-5">
         <h2 className="font-bold text-fg">Rumah Server</h2>
         <p className="text-sm leading-relaxed text-muted">
           Pilih satu rumah aktif. Memilih rumah langsung menguji koneksinya
