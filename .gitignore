@@ -28,6 +28,9 @@ admin-token.txt
 *.key
 
 # Android / Gradle
+# Library native hasil build CI (cargo-ndk) — jangan commit binary .so
+android/app/src/main/jniLibs/**/*.so
+*.so
 android/.gradle/
 android/build/
 android/app/build/

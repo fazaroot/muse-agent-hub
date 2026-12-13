@@ -1,13 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!--
+      android:allowBackup="false": token admin lokal dan database hub
+      (filesDir/hub-data) tidak boleh ikut Android Auto Backup / transfer
+      perangkat. Konsekuensinya data backend tidak berpindah otomatis ke
+      perangkat baru; itu disengaja demi keamanan token.
+
+      android:usesCleartextTraffic="true": backend on-device diakses lewat
+      http://127.0.0.1:8787 dan, bila akses LAN diaktifkan pengguna,
+      http://<IP-LAN>:8787 dari perangkat lain di jaringan lokal yang sama.
+      Cleartext di LAN berarti token admin dan isi pesan bisa disadap pihak
+      lain di jaringan yang sama — aktifkan LAN hanya di jaringan tepercaya.
+    -->
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/AppTheme">
+        android:theme="@style/AppTheme"
+        android:usesCleartextTraffic="true">
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
@@ -24,6 +37,25 @@
 
         </activity>
 
+        <!-- Backend on-device (v0.2.0): foreground service specialUse. -->
+        <service
+            android:name=".HubBackendService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="local_mcp_agent_hub_backend" />
+        </service>
+
+        <!-- Auto-start best-effort setelah boot (hanya bila toggle aktif). -->
+        <receiver
+            android:name=".HubBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
@@ -38,4 +70,15 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Backend on-device (v0.2.0) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!--
+      ACCESS_WIFI_STATE sengaja tidak diminta: IP LAN diambil dari
+      NetworkInterface (tanpa izin lokasi/Wi-Fi), jadi izin itu tidak perlu.
+    -->
 </manifest>

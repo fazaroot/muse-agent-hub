@@ -1,0 +1,19 @@
+[package]
+name = "hub-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "muse_agent_hub"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+hub-server = { path = "../hub-server" }
+tokio = { version = "1", features = ["full"] }
+anyhow = "1"
+
+# JNI bindings only exist on Android; the core start/stop logic below is
+# platform-independent so host `cargo test --workspace` still exercises it.
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"

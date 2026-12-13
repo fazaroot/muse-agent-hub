@@ -2,23 +2,55 @@
 
 ## Model kepercayaan
 
-- **Admin token** mengendalikan REST/UI. Perlakukan seperti password server:
-  panjang, acak, hanya lewat environment `HUB_ADMIN_TOKEN`. Bila tidak diset,
-  server membuat token acak di `data/admin-token.txt` (mode 0600) dan hanya
-  mencatat path-nya di log.
+- **Admin token** mengendalikan REST/UI. Perlakukan seperti password server.
+  - *Mode remote*: panjang, acak, hanya lewat environment
+    `HUB_ADMIN_TOKEN`. Bila tidak diset, server membuat token acak di
+    `data/admin-token.txt` (mode 0600) dan hanya mencatat path-nya di log.
+  - *Mode on-device (v0.2.0)*: token admin lokal dibuat dan disimpan di
+    penyimpanan **privat aplikasi** di HP, **tidak ikut backup**
+    (tidak terbawa Android Auto Backup / transfer perangkat), dan **tidak
+    disimpan di `localStorage`** frontend — UI mode lokal tidak perlu
+    memegang salinan token yang bisa dibaca script halaman. Menghapus
+    aplikasi menghapus token + database lokal; tidak ada salinan cadangan.
 - **Token agent** per-agent untuk MCP. Ditampilkan sekali, disimpan sebagai
   hash SHA-256. Rotasi/nonaktifkan segera bila bocor.
 - Hub **tidak pernah** meminta atau menyimpan password akun AI, cookie
   browser, atau session token layanan lain.
 
-## Praktik deploy
+## Mode on-device & toggle LAN
+
+- Bawaan server lokal bind **`127.0.0.1:8787`**: hanya aplikasi/client di HP
+  yang sama yang bisa menjangkaunya. Ini posisi paling aman dan sebaiknya
+  jadi keadaan normal.
+- Toggle **LAN** mengubah bind ke **`0.0.0.0:8787`** dan membuka UI + MCP ke
+  seluruh jaringan WiFi lewat **HTTP polos tanpa TLS**. Artinya siapa pun
+  se-WiFi yang bisa mengendus trafik (atau sekadar mencoba menebak/mencuri
+  token) berpotensi membaca token agent/admin yang melintas dan isi pesan.
+  Karena itu:
+  - Aktifkan LAN hanya di WiFi rumah/tepercaya, bukan WiFi publik/kantor
+    bersama/kafe.
+  - Matikan lagi setelah selesai; jangan biarkan menyala permanen.
+  - Token tetap wajib di semua endpoint selain `GET /api/health` — LAN
+    bukan berarti tanpa autentikasi, tapi autentikasi lewat HTTP polos
+    tidak melindungi token dari pengendusan.
+- Server on-device tidak terjangkau internet luar secara bawaan. Untuk akses
+  luar, gunakan tunnel HTTPS (mis. Cloudflare Tunnel) atau mode remote di
+  VPS — jangan port-forward router langsung ke HP.
+- Kunci layar HP tetap penting: siapa pun yang memegang HP dalam keadaan
+  terbuka bisa membuka aplikasi dan mengelola agent/token lokal.
+
+## Praktik deploy mode remote
 
 - Server publik wajib di belakang HTTPS (reverse proxy Caddy/Nginx/Cloudflare
   Tunnel). Token Bearer lewat HTTP polos hanya layak di localhost/LAN tepercaya.
 - Batasi akses jaringan ke port 8787 bila hanya dipakai lokal.
-- Backup folder `data/` (SQLite + admin-token.txt bila dipakai).
-- Jangan commit `.env`, `data/`, file database, atau token apa pun —
-  `.gitignore` repo sudah menutupinya, tetap periksa `git status` sebelum push.
+- Backup folder `data/` (SQLite + admin-token.txt bila dipakai). Catatan:
+  data mode on-device di HP sengaja **tidak** ikut backup aplikasi, jadi
+  backup server remote tidak mencakup data lokal HP, dan sebaliknya.
+- Jangan commit `.env`, `data/`, file database, token apa pun, atau binary
+  `*.so` hasil build — `.gitignore` repo sudah menutupinya (termasuk
+  `android/app/src/main/jniLibs/**/*.so`), tetap periksa `git status`
+  sebelum push.
 
 ## Perlindungan bawaan
 
@@ -32,6 +64,11 @@
 ## Batas
 
 - Belum ada audit keamanan independen; jangan klaim sebaliknya.
-- Admin token di UI/APK tersimpan di penyimpanan lokal perangkat — kunci
-  perangkatmu dan jangan pakai token admin yang sama dengan layanan lain.
+- Mode remote: admin token di UI/APK tersimpan di penyimpanan lokal
+  perangkat (`localStorage`) — kunci perangkatmu dan jangan pakai token
+  admin yang sama dengan layanan lain. (Mode on-device tidak menyimpan
+  admin token di `localStorage`; lihat di atas.)
+- Belum ada TLS untuk server lokal/LAN di v0.2.0.
 - Rate limiter in-memory reset saat restart.
+- Perilaku foreground service + penyimpanan privat di POCO M6/HyperOS belum
+  terbukti sampai pengujian perangkat sungguhan dilakukan.

@@ -21,6 +21,9 @@ jobs:
           node-version: 20
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # cargo test --workspace kini juga mencakup crate hub-android
+      # (di-compile/di-test di host; jalur JNI Android-nya hanya aktif
+      # saat target Android, build .so-nya ada di job build-android).
       - name: Cargo test
         run: cargo test --workspace
       - name: Frontend build
@@ -64,7 +67,7 @@ jobs:
           retention-days: 14
 
   build-android:
-    name: Build Android APK (debug)
+    name: Build Android APK (debug, server on-device)
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -80,18 +83,80 @@ jobs:
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
+      - name: Setup Rust (stable + target Android arm64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      # Cache binary cargo-ndk saja; bila cache kosong, step berikutnya
+      # meng-install-nya. Key dinaikkan manual bila ingin memaksa upgrade.
+      - name: Cache cargo-ndk
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: ${{ runner.os }}-cargo-ndk-v1
+      - name: Install cargo-ndk (bila belum ada dari cache)
+        run: |
+          if [ ! -x "$HOME/.cargo/bin/cargo-ndk" ]; then
+            cargo install cargo-ndk --locked
+          fi
+          cargo ndk --version
+      # Build server Rust (crate hub-android) menjadi .so arm64 dan taruh
+      # di jniLibs agar ikut ter-package ke APK. Runner ubuntu-latest sudah
+      # menyediakan Android SDK + NDK di $ANDROID_HOME.
+      - name: Build libmuse_agent_hub.so (arm64-v8a)
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -n 1)}"
+          echo "ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
+          if [ ! -d "$ANDROID_NDK_HOME" ]; then
+            echo "::error::Android NDK tidak ditemukan di $ANDROID_NDK_HOME"
+            ls "$ANDROID_HOME" || true
+            exit 1
+          fi
+          cargo ndk -t arm64-v8a --platform 26 -o android/app/src/main/jniLibs build --release -p hub-android --lib
+          SO=android/app/src/main/jniLibs/arm64-v8a/libmuse_agent_hub.so
+          if [ ! -f "$SO" ]; then
+            echo "::error::Library native tidak ditemukan: $SO"
+            find android/app/src/main/jniLibs -type f || true
+            exit 1
+          fi
+          ls -lh "$SO"
       - name: Install dependencies and build frontend
         run: |
           npm ci
           npm --prefix frontend ci
           npm run build
+      # cap sync hanya menyentuh assets/public + registrasi plugin; ia tidak
+      # menghapus jniLibs. Verifikasi ulang setelah sync membuktikannya di CI.
       - name: Capacitor sync
-        run: npx cap sync android
+        run: |
+          npx cap sync android
+          SO=android/app/src/main/jniLibs/arm64-v8a/libmuse_agent_hub.so
+          if [ ! -f "$SO" ]; then
+            echo "::error::$SO hilang setelah cap sync"
+            exit 1
+          fi
+          ls -lh "$SO"
       - name: Gradle assembleDebug
         working-directory: android
         run: ./gradlew assembleDebug --stacktrace
+      - name: Verifikasi APK berisi libmuse_agent_hub.so
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          if [ ! -f "$APK" ]; then
+            echo "::error::APK tidak ditemukan: $APK"
+            exit 1
+          fi
+          ls -lh "$APK"
+          if ! unzip -l "$APK" | grep -q "lib/arm64-v8a/libmuse_agent_hub.so"; then
+            echo "::error::APK tidak berisi lib/arm64-v8a/libmuse_agent_hub.so"
+            unzip -l "$APK" | grep -E "lib/.*\.so" || true
+            exit 1
+          fi
+          unzip -l "$APK" | grep "lib/arm64-v8a/libmuse_agent_hub.so"
       - uses: actions/upload-artifact@v4
         with:
           name: muse-agent-hub-android-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 14

@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { HashRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { api } from './lib/api';
+import { isNative } from './lib/hubBackend';
+import { startLocalBackend } from './lib/localBackend';
 import { startWs, stopWs } from './lib/ws';
 import { useStore } from './store/useStore';
 import Layout from './components/Layout';
@@ -14,8 +16,8 @@ import Logs from './pages/Logs';
 import Settings from './pages/Settings';
 
 /**
- * Layar setup: tampil bila admin token belum diisi, agar pengguna diarahkan
- * ke Pengaturan — bukan layar kosong/error membingungkan.
+ * Layar setup remote: tampil bila mode remote dan admin token belum diisi,
+ * agar pengguna diarahkan ke Pengaturan — bukan layar kosong/error.
  */
 function SetupGate() {
   const backendUrl = useStore((s) => s.backendUrl);
@@ -24,9 +26,9 @@ function SetupGate() {
       <Logo size={84} />
       <h1 className="mt-5 text-2xl font-extrabold text-fg">Selamat datang di Muse Agent Hub</h1>
       <p className="mt-2 text-sm leading-relaxed text-muted">
-        Aplikasi ini adalah klien kontrol &amp; chat. Server Muse Agent Hub berjalan terpisah
-        (VPS/PC/Termux) — hubungkan aplikasi ini dengan mengisi <b className="text-fg">Backend URL</b>{' '}
-        dan <b className="text-fg">admin token</b> dari server kamu.
+        Mode backend saat ini adalah <b className="text-fg">Remote server</b>. Hubungkan aplikasi
+        ini dengan mengisi <b className="text-fg">Backend URL</b> dan{' '}
+        <b className="text-fg">admin token</b> dari server kamu (VPS/PC/Termux).
       </p>
       <div className="glass-soft mt-5 w-full px-4 py-3 text-left text-sm">
         <p className="text-muted">Backend URL saat ini</p>
@@ -40,20 +42,96 @@ function SetupGate() {
   );
 }
 
+/** Layar bootstrap server lokal: memuat / error asli / berhenti. */
+function LocalGate() {
+  const localState = useStore((s) => s.localState);
+  const localError = useStore((s) => s.localError);
+  const setBackendMode = useStore((s) => s.setBackendMode);
+
+  if (localState === 'starting' || localState === 'idle') {
+    return (
+      <div className="mx-auto flex min-h-[70dvh] max-w-lg flex-col items-center justify-center text-center">
+        <Logo size={84} />
+        <div className="spinner mt-6" />
+        <h1 className="mt-4 text-xl font-extrabold text-fg">Menyalakan server lokal…</h1>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Backend Muse Agent Hub sedang dijalankan di perangkat ini
+          (http://127.0.0.1:8787). Tidak perlu setup manual.
+        </p>
+      </div>
+    );
+  }
+
+  const stopped = localState === 'stopped';
+  return (
+    <div className="mx-auto flex min-h-[70dvh] max-w-lg flex-col items-center justify-center text-center">
+      <Logo size={84} />
+      <h1 className="mt-5 text-2xl font-extrabold text-fg">
+        {stopped ? 'Server lokal berhenti' : 'Server lokal gagal dinyalakan'}
+      </h1>
+      <p className="mt-2 text-sm leading-relaxed text-muted">
+        {stopped
+          ? 'Server di perangkat ini sedang tidak berjalan, jadi data belum bisa dimuat.'
+          : 'Backend di perangkat ini belum bisa dijalankan. Pesan error asli dari perangkat:'}
+      </p>
+      {localError && (
+        <div className="glass-soft mt-5 w-full border-err/40 px-4 py-3 text-left text-sm">
+          <code className="break-all text-err">{localError}</code>
+        </div>
+      )}
+      <div className="mt-6 flex flex-wrap justify-center gap-3">
+        <Btn className="px-6 py-3" onClick={() => void startLocalBackend().catch(() => {})}>
+          {stopped ? 'Nyalakan server lokal' : 'Coba lagi'}
+        </Btn>
+        <Btn variant="ghost" className="px-6 py-3" onClick={() => setBackendMode('remote')}>
+          Pindah ke Remote server
+        </Btn>
+        <Link to="/settings">
+          <Btn variant="soft" className="px-6 py-3">Pengaturan</Btn>
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 function Guarded({ children }: { children: JSX.Element }) {
+  const backendMode = useStore((s) => s.backendMode);
   const adminToken = useStore((s) => s.adminToken);
+  const localState = useStore((s) => s.localState);
   const location = useLocation();
-  if (!adminToken && location.pathname !== '/settings') return <SetupGate />;
+  if (location.pathname === '/settings') return children;
+  if (backendMode === 'ondevice') {
+    if (localState !== 'ready' || !adminToken) return <LocalGate />;
+    return children;
+  }
+  if (!adminToken) return <SetupGate />;
   return children;
 }
 
 export default function App() {
+  const backendMode = useStore((s) => s.backendMode);
+  const localState = useStore((s) => s.localState);
   const adminToken = useStore((s) => s.adminToken);
   const backendUrl = useStore((s) => s.backendUrl);
   const setHealth = useStore((s) => s.setHealth);
 
-  // Health check berkala + WebSocket mengikuti settings.
+  // Bootstrap on-device: native + mode ondevice + belum jalan -> start
+  // otomatis tanpa gerbang setup manual. Error/berhenti tidak di-retry
+  // otomatis; pengguna menekan "Coba lagi" di LocalGate/Pengaturan.
   useEffect(() => {
+    if (backendMode === 'ondevice' && isNative() && localState === 'idle') {
+      void startLocalBackend().catch(() => {});
+    }
+  }, [backendMode, localState]);
+
+  // Health check berkala + WebSocket mengikuti koneksi aktif.
+  const connected =
+    !!adminToken && (backendMode === 'remote' || localState === 'ready');
+  useEffect(() => {
+    if (!connected) {
+      stopWs();
+      return;
+    }
     let cancelled = false;
     async function check() {
       try {
@@ -65,13 +143,12 @@ export default function App() {
     }
     void check();
     const timer = window.setInterval(() => void check(), 30000);
-    if (adminToken) startWs();
-    else stopWs();
+    startWs();
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [adminToken, backendUrl, setHealth]);
+  }, [connected, adminToken, backendUrl, setHealth]);
 
   return (
     <HashRouter>

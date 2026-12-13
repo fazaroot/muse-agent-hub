@@ -2,7 +2,9 @@
 //!
 //! Env: HUB_BIND (default 0.0.0.0:8787), HUB_DATA_DIR (default ./data),
 //! HUB_ADMIN_TOKEN (if empty: read data/admin-token.txt, or generate a random
-//! one, write it there with mode 0600, and log only the path).
+//! one, write it there with mode 0600, and log only the path),
+//! HUB_FRONTEND_DIR (default frontend/dist; set empty to disable static
+//! frontend serving, e.g. on-device where the APK bundles the UI).
 
 mod mcp;
 mod rest;
@@ -20,10 +22,12 @@ use axum::{
 use hub_core::{Hub, HubError};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
-use tokio::sync::broadcast;
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, watch};
+use tokio::task::JoinHandle;
 use tower_http::cors::CorsLayer;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -34,12 +38,29 @@ pub struct AppState {
     pub admin_token: String,
     pub tx: broadcast::Sender<Value>,
     pub started: Instant,
+    /// Static frontend directory; `None` disables static serving (non-API
+    /// paths answer an honest JSON 404). Defaults to `frontend/dist` so the
+    /// host binary keeps its v0.1.0 behaviour.
+    pub frontend_dir: Option<PathBuf>,
+    /// Flipped to `true` on graceful shutdown so open WebSocket loops close
+    /// instead of blocking the shutdown forever.
+    pub shutdown_tx: watch::Sender<bool>,
+    pub shutdown_rx: watch::Receiver<bool>,
 }
 
 impl AppState {
     pub fn new(hub: Hub, admin_token: String) -> Self {
         let (tx, _) = broadcast::channel(256);
-        AppState { hub: Arc::new(hub), admin_token, tx, started: Instant::now() }
+        let (shutdown_tx, shutdown_rx) = watch::channel(false);
+        AppState {
+            hub: Arc::new(hub),
+            admin_token,
+            tx,
+            started: Instant::now(),
+            frontend_dir: Some(PathBuf::from("frontend/dist")),
+            shutdown_tx,
+            shutdown_rx,
+        }
     }
     pub fn emit(&self, event_type: &str, payload: Value) {
         let _ = self.tx.send(json!({ "type": event_type, "payload": payload }));
@@ -159,6 +180,7 @@ async fn ws_handler(
 
 async fn ws_loop(mut socket: WebSocket, state: AppState) {
     let mut rx = state.tx.subscribe();
+    let mut shutdown_rx = state.shutdown_rx.clone();
     let hello = json!({ "type": "connected", "payload": { "version": VERSION } });
     if socket.send(Message::Text(hello.to_string().into())).await.is_err() {
         return;
@@ -186,22 +208,31 @@ async fn ws_loop(mut socket: WebSocket, state: AppState) {
                     _ => {}
                 }
             }
+            // Graceful shutdown: close instead of holding the server open.
+            _ = wait_for_shutdown(&mut shutdown_rx) => break,
         }
     }
 }
 
 // ---------- static frontend ----------
 
-fn frontend_dist_candidates() -> Vec<PathBuf> {
+/// Resolve the configured frontend dir. Absolute paths are used as-is;
+/// relative paths are tried against the current directory and next to the
+/// executable (the v0.1.0 host behaviour for the default `frontend/dist`).
+fn frontend_dist_candidates(frontend_dir: &std::path::Path) -> Vec<PathBuf> {
+    if frontend_dir.is_absolute() {
+        return vec![frontend_dir.to_path_buf()];
+    }
     let mut out = Vec::new();
     if let Ok(cwd) = std::env::current_dir() {
-        out.push(cwd.join("frontend").join("dist"));
+        out.push(cwd.join(frontend_dir));
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            out.push(dir.join("frontend").join("dist"));
+            out.push(dir.join(frontend_dir));
         }
     }
+    out.push(frontend_dir.to_path_buf());
     out
 }
 
@@ -225,18 +256,30 @@ fn mime_for(path: &std::path::Path) -> &'static str {
     }
 }
 
-/// SPA fallback: serve frontend/dist if present; never swallow /api, /mcp, /ws.
-/// Server starts fine when the frontend has not been built yet.
-async fn static_fallback(uri: Uri) -> Response {
+/// SPA fallback: serve the configured frontend dir if present; never swallow
+/// /api, /mcp, /ws. With `frontend_dir: None` (on-device mode) non-API paths
+/// get an honest JSON 404. Server starts fine when the frontend is missing.
+async fn static_fallback(State(state): State<AppState>, uri: Uri) -> Response {
     let path = uri.path();
     if path == "/api" || path.starts_with("/api/") || path == "/mcp" || path == "/ws" {
         return error_response(StatusCode::NOT_FOUND, "not found");
     }
-    let dist = frontend_dist_candidates().into_iter().find(|d| d.join("index.html").is_file());
+    let Some(frontend_dir) = &state.frontend_dir else {
+        return error_response(
+            StatusCode::NOT_FOUND,
+            "frontend not served by this instance; API is available under /api",
+        );
+    };
+    let dist = frontend_dist_candidates(frontend_dir)
+        .into_iter()
+        .find(|d| d.join("index.html").is_file());
     let Some(dist) = dist else {
         return error_response(
             StatusCode::NOT_FOUND,
-            "frontend not built (frontend/dist missing); API is available under /api",
+            format!(
+                "frontend not built ({} missing); API is available under /api",
+                frontend_dir.display()
+            ),
         );
     };
     let rel = path.trim_start_matches('/');
@@ -268,6 +311,9 @@ pub struct ServerConfig {
     pub bind: String,
     pub data_dir: PathBuf,
     pub admin_token: Option<String>,
+    /// Static frontend directory to serve. `None` disables static serving
+    /// (on-device mode: the APK bundles the UI, the server is API-only).
+    pub frontend_dir: Option<PathBuf>,
 }
 
 impl ServerConfig {
@@ -278,6 +324,13 @@ impl ServerConfig {
                 std::env::var("HUB_DATA_DIR").unwrap_or_else(|_| "./data".to_string()),
             ),
             admin_token: std::env::var("HUB_ADMIN_TOKEN").ok().filter(|t| !t.trim().is_empty()),
+            // HUB_FRONTEND_DIR set (non-empty) wins; set-but-empty disables
+            // static serving; unset keeps the v0.1.0 host default.
+            frontend_dir: match std::env::var("HUB_FRONTEND_DIR") {
+                Ok(dir) if dir.trim().is_empty() => None,
+                Ok(dir) => Some(PathBuf::from(dir)),
+                Err(_) => Some(PathBuf::from("frontend/dist")),
+            },
         }
     }
 }
@@ -311,18 +364,125 @@ pub fn resolve_admin_token(config: &ServerConfig) -> anyhow::Result<String> {
     Ok(token)
 }
 
-pub async fn run(config: ServerConfig) -> anyhow::Result<()> {
+/// Resolve once shutdown is requested. Wraps `watch::Receiver::wait_for`
+/// (whose `Ref` output is not `Send`) so callers' futures stay `Send`.
+async fn wait_for_shutdown(rx: &mut watch::Receiver<bool>) {
+    let _ = rx.wait_for(|stopping| *stopping).await;
+}
+
+/// Handle to a running server started with [`start`].
+pub struct ServerHandle {
+    local_addr: SocketAddr,
+    shutdown_tx: watch::Sender<bool>,
+    shutdown_rx: watch::Receiver<bool>,
+    task: JoinHandle<std::io::Result<()>>,
+}
+
+impl ServerHandle {
+    /// Address the listener actually bound (resolves port 0).
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    /// True once the serve task has finished (stopped or failed).
+    pub fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+
+    /// Ask the server to shut down gracefully without waiting for it.
+    pub fn request_stop(&self) {
+        let _ = self.shutdown_tx.send(true);
+    }
+
+    /// Graceful shutdown: stop accepting, close open WebSockets, let
+    /// in-flight requests finish, then wait for the serve task. If the task
+    /// still has not finished after 5s it is aborted so the port is freed.
+    pub async fn stop(mut self) -> anyhow::Result<()> {
+        self.request_stop();
+        self.finish().await
+    }
+
+    /// Wait until the server finishes on its own or a stop is requested
+    /// (via [`ServerHandle::request_stop`] / Ctrl-C in [`run`]).
+    pub async fn wait(mut self) -> anyhow::Result<()> {
+        let stop_requested = {
+            let mut rx = self.shutdown_rx.clone();
+            tokio::select! {
+                result = &mut self.task => return join_result(result),
+                _ = wait_for_shutdown(&mut rx) => true,
+            }
+        };
+        if stop_requested {
+            self.finish().await
+        } else {
+            Ok(())
+        }
+    }
+
+    async fn finish(&mut self) -> anyhow::Result<()> {
+        match tokio::time::timeout(Duration::from_secs(5), &mut self.task).await {
+            Ok(result) => join_result(result),
+            Err(_) => {
+                tracing::warn!("graceful shutdown timed out after 5s; aborting serve task");
+                self.task.abort();
+                let _ = (&mut self.task).await;
+                Ok(())
+            }
+        }
+    }
+}
+
+fn join_result(
+    result: Result<std::io::Result<()>, tokio::task::JoinError>,
+) -> anyhow::Result<()> {
+    match result {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(anyhow::Error::new(e).context("server task failed")),
+        Err(e) if e.is_cancelled() => Ok(()),
+        Err(e) => Err(anyhow::Error::new(e).context("server task panicked")),
+    }
+}
+
+/// Bind the listener first (bind errors return immediately, before any data
+/// dir side effects), then spawn the Axum server with graceful shutdown.
+pub async fn start(config: ServerConfig) -> anyhow::Result<ServerHandle> {
+    let listener = tokio::net::TcpListener::bind(&config.bind)
+        .await
+        .map_err(|e| anyhow::Error::new(e).context(format!("failed to bind {}", config.bind)))?;
+    let local_addr = listener.local_addr()?;
     let admin_token = resolve_admin_token(&config)?;
     let hub = Hub::open(&config.data_dir)?;
-    let state = AppState::new(hub, admin_token);
+    let mut state = AppState::new(hub, admin_token);
+    state.frontend_dir = config.frontend_dir.clone();
+    let shutdown_tx = state.shutdown_tx.clone();
+    let shutdown_rx = state.shutdown_rx.clone();
     let app = build_app(state);
-    let listener = tokio::net::TcpListener::bind(&config.bind).await?;
     tracing::info!(
         "muse-agent-hub v{} listening on {} (data dir {})",
         VERSION,
-        config.bind,
+        local_addr,
         config.data_dir.display()
     );
-    axum::serve(listener, app).await?;
-    Ok(())
+    let mut serve_shutdown_rx = shutdown_rx.clone();
+    let task = tokio::spawn(async move {
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                wait_for_shutdown(&mut serve_shutdown_rx).await;
+            })
+            .await
+    });
+    Ok(ServerHandle { local_addr, shutdown_tx, shutdown_rx, task })
+}
+
+/// Host binary entry point: start and serve until Ctrl-C or failure.
+pub async fn run(config: ServerConfig) -> anyhow::Result<()> {
+    let handle = start(config).await?;
+    let shutdown_tx = handle.shutdown_tx.clone();
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            tracing::info!("Ctrl-C received; shutting down");
+            let _ = shutdown_tx.send(true);
+        }
+    });
+    handle.wait().await
 }
