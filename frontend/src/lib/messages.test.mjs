@@ -18,6 +18,21 @@ test('pesan REST (id angka) dan event WS (id string) terdedup jadi satu', () => 
   assert.equal(list[0].content, 'Hallo bro');
 });
 
+test('attachments ikut terbawa dan id lampiran jadi string', () => {
+  const m = normalizeMessage({
+    id: 7,
+    channel_id: 'general',
+    content: '',
+    attachments: [
+      { id: 11, filename: 'foto.png', size: 123, mime: 'image/png', kind: 'image', download_url: '/api/attachments/11/download' },
+    ],
+  });
+  assert.equal(m.attachments.length, 1);
+  assert.equal(m.attachments[0].id, '11');
+  assert.equal(m.attachments[0].filename, 'foto.png');
+  assert.equal(m.attachments[0].kind, 'image');
+});
+
 test('normalizeMessages membuang duplikat dan mempertahankan urutan', () => {
   const list = normalizeMessages([
     { id: 1, content: 'satu' },

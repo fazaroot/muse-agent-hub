@@ -90,10 +90,37 @@ fn derived_status(enabled: bool, last_seen_at: &Option<String>) -> String {
     "offline".to_string()
 }
 
+/// Turunkan avatar_url dari kolom avatar lama: hanya URL https atau path
+/// upload `/api/avatars/...` yang dianggap URL; inisial/kosong -> None.
+pub fn derive_avatar_url(avatar: &str) -> Option<String> {
+    let a = avatar.trim();
+    if a.starts_with("https://") || a.starts_with("/api/avatars/") {
+        Some(a.to_string())
+    } else {
+        None
+    }
+}
+
+/// Validasi avatar_url dari klien: hanya https:// dengan host terisi.
+pub fn validate_avatar_url(url: &str) -> HubResult<String> {
+    let u = url.trim();
+    let host = u.strip_prefix("https://").unwrap_or("");
+    if host.is_empty()
+        || host.starts_with('/')
+        || u.chars().any(|c| c.is_whitespace() || c.is_control())
+        || u.len() > 2048
+    {
+        return Err(HubError::validation(
+            "avatar_url harus URL https:// yang valid (http:// dan skema lain ditolak); kirim null untuk menghapus avatar",
+        ));
+    }
+    Ok(u.to_string())
+}
+
 pub(crate) fn agent_view(conn: &Connection, id: &str) -> HubResult<AgentView> {
     let row = conn
         .query_row(
-            "SELECT id,name,provider,description,avatar,enabled,browser_session_status,last_seen_at,created_at,updated_at
+            "SELECT id,name,provider,description,avatar,enabled,browser_session_status,last_seen_at,created_at,updated_at,auto_reply
              FROM agents WHERE id=?1",
             [id],
             |r| {
@@ -108,6 +135,7 @@ pub(crate) fn agent_view(conn: &Connection, id: &str) -> HubResult<AgentView> {
                     r.get::<_, Option<String>>(7)?,
                     r.get::<_, String>(8)?,
                     r.get::<_, String>(9)?,
+                    r.get::<_, i64>(10)? != 0,
                 ))
             },
         )
@@ -120,12 +148,15 @@ pub(crate) fn agent_view(conn: &Connection, id: &str) -> HubResult<AgentView> {
         .query_map([id], |r| r.get::<_, String>(0))?
         .collect::<Result<_, _>>()?;
     let status = derived_status(row.5, &row.7);
+    let avatar_url = derive_avatar_url(&row.4);
     Ok(AgentView {
         id: row.0,
         name: row.1,
         provider: row.2,
         description: row.3,
         avatar: row.4,
+        avatar_url,
+        auto_reply: row.10,
         enabled: row.5,
         status: status.clone(),
         connection_status: status,
@@ -312,20 +343,28 @@ impl Hub {
         if let Some(n) = &input.name {
             validate_agent_name(n.trim())?;
         }
+        // avatar_url: Some(Some(url)) = pasang (https saja), Some(None) =
+        // hapus, None = tidak berubah. Menang atas field avatar lama.
+        let avatar_from_url: Option<String> = match &input.avatar_url {
+            Some(Some(url)) => Some(validate_avatar_url(url)?),
+            Some(None) => Some(String::new()),
+            None => None,
+        };
         let conn = self.conn.lock().unwrap();
         let cur = agent_view(&conn, id)?;
         let name = input.name.map(|n| n.trim().to_string()).unwrap_or(cur.name);
         let res = conn.execute(
             "UPDATE agents SET name=?1, provider=?2, description=?3, avatar=?4, enabled=?5,
-             browser_session_status=?6, updated_at=?7 WHERE id=?8",
+             browser_session_status=?6, updated_at=?7, auto_reply=?8 WHERE id=?9",
             params![
                 name,
                 input.provider.unwrap_or(cur.provider),
                 input.description.unwrap_or(cur.description),
-                input.avatar.unwrap_or(cur.avatar),
+                avatar_from_url.or(input.avatar).unwrap_or(cur.avatar),
                 input.enabled.unwrap_or(cur.enabled) as i64,
                 input.browser_session_status.unwrap_or(cur.browser_session_status),
                 now_str(),
+                input.auto_reply.unwrap_or(cur.auto_reply) as i64,
                 id
             ],
         );
@@ -336,6 +375,18 @@ impl Hub {
             return Err(e.into());
         }
         audit(&conn, "user", "admin", "agent_updated", "agent", id, "");
+        agent_view(&conn, id)
+    }
+
+    /// Pasang avatar hasil upload (path `/api/avatars/<file>`).
+    pub fn set_agent_avatar_path(&self, id: &str, path: &str) -> HubResult<AgentView> {
+        let conn = self.conn.lock().unwrap();
+        let _ = agent_view(&conn, id)?;
+        conn.execute(
+            "UPDATE agents SET avatar=?1, updated_at=?2 WHERE id=?3",
+            params![path, now_str(), id],
+        )?;
+        audit(&conn, "user", "admin", "agent_avatar_uploaded", "agent", id, path);
         agent_view(&conn, id)
     }
 

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS agents (
     provider TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
     avatar TEXT NOT NULL DEFAULT '',
+    auto_reply INTEGER NOT NULL DEFAULT 1,
     enabled INTEGER NOT NULL DEFAULT 1,
     browser_session_status TEXT NOT NULL DEFAULT 'unknown',
     last_seen_at TEXT,
@@ -135,6 +136,27 @@ CREATE TABLE IF NOT EXISTS app_settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL,
+    stored_name TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    mime TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('image','video','file')),
+    sender_name TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attachments_message ON attachments(message_id);
+CREATE INDEX IF NOT EXISTS idx_attachments_channel ON attachments(channel_id, id DESC);
+CREATE TABLE IF NOT EXISTS sites (
+    slug TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    file_count INTEGER NOT NULL DEFAULT 0,
+    total_size INTEGER NOT NULL DEFAULT 0
+);
 "#;
 
 pub const DEFAULT_CHANNELS: &[(&str, &str, &str)] = &[
@@ -149,6 +171,20 @@ pub const DEFAULT_CHANNELS: &[(&str, &str, &str)] = &[
 pub fn migrate_and_seed(conn: &Connection, now: &str) -> HubResult<()> {
     conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
     conn.execute_batch(SCHEMA)?;
+    // Migrasi kolom baru untuk database lama (CREATE TABLE IF NOT EXISTS
+    // tidak menambah kolom ke tabel yang sudah ada).
+    let has_auto_reply: bool = {
+        let mut stmt = conn.prepare("PRAGMA table_info(agents)")?;
+        let cols: Vec<String> =
+            stmt.query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
+        cols.iter().any(|c| c == "auto_reply")
+    };
+    if !has_auto_reply {
+        conn.execute(
+            "ALTER TABLE agents ADD COLUMN auto_reply INTEGER NOT NULL DEFAULT 1",
+            [],
+        )?;
+    }
     // Admin user seed (idempotent). No fake agents are seeded.
     conn.execute(
         "INSERT OR IGNORE INTO users (id, name, role, created_at) VALUES ('admin', 'Astr', 'admin', ?1)",

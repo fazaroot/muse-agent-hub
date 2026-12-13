@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
-import { formatTime } from '../lib/format';
-import type { Dashboard as DashboardData } from '../lib/types';
+import { formatRelative, formatTime } from '../lib/format';
+import type { Dashboard as DashboardData, Message } from '../lib/types';
 import { useStore } from '../store/useStore';
-import { Badge, Btn, Empty, ErrorBox, Loading, PageTitle } from '../components/ui';
+import { Avatar, Badge, Btn, Empty, ErrorBox, Loading, PageTitle } from '../components/ui';
 
 export default function Dashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -13,17 +13,37 @@ export default function Dashboard() {
   const health = useStore((s) => s.health);
   const healthError = useStore((s) => s.healthError);
   const tick = useStore((s) => s.tickDashboard);
+  const agents = useStore((s) => s.agents);
+  const setAgents = useStore((s) => s.setAgents);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      setData(await api.dashboard());
+      const [dash, ags] = await Promise.all([
+        api.dashboard(),
+        api.agents().catch(() => []),
+      ]);
+      setData(dash);
+      if (ags.length) setAgents(ags);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat dasbor');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setAgents]);
+
+  function senderAgent(m: Message) {
+    return agents.find(
+      (a) => a.id === m.sender_id || (m.sender_name && a.name === m.sender_name),
+    );
+  }
+
+  function snippet(m: Message): string {
+    if (m.content?.trim()) return m.content.trim();
+    const att = m.attachments?.[0];
+    if (att) return `📎 ${att.filename ?? 'Lampiran'}`;
+    return '(tanpa isi)';
+  }
 
   useEffect(() => {
     void load();
@@ -88,20 +108,43 @@ export default function Dashboard() {
 
           <div className="mt-5 grid gap-5 lg:grid-cols-2">
             <section className="glass p-4">
-              <h2 className="mb-3 font-bold text-fg">Pesan terbaru</h2>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <h2 className="font-bold text-fg">Pesan terbaru</h2>
+                <Link to="/channels" className="text-xs font-semibold text-neon3 hover:underline">
+                  Lihat channel →
+                </Link>
+              </div>
               {data.recent_messages.length === 0 ? (
                 <Empty title="Belum ada pesan" hint="Pesan dari channel akan muncul di sini." />
               ) : (
-                <ul className="space-y-2">
-                  {data.recent_messages.slice(0, 8).map((m) => (
-                    <li key={m.id} className="glass-soft px-3 py-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="truncate text-sm font-semibold text-fg">{m.sender_name ?? 'Tanpa nama'}</p>
-                        <span className="shrink-0 text-xs text-faint">{formatTime(m.created_at)}</span>
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 break-words text-sm text-muted">{m.content}</p>
-                    </li>
-                  ))}
+                <ul>
+                  {data.recent_messages.slice(0, 5).map((m) => {
+                    const agent = senderAgent(m);
+                    return (
+                      <li key={m.id} className="border-b border-white/5 last:border-0">
+                        <Link
+                          to={m.channel_id ? `/channels?channel=${encodeURIComponent(m.channel_id)}` : '/channels'}
+                          className="flex items-center gap-2.5 rounded-lg px-1.5 py-2 transition hover:bg-neon/10"
+                        >
+                          <Avatar
+                            name={m.sender_name ?? agent?.name}
+                            avatarUrl={m.sender_avatar_url ?? agent?.avatar_url}
+                            avatar={agent?.avatar}
+                            size={28}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm text-fg">
+                              <b className="font-semibold">{m.sender_name ?? 'Tanpa nama'}</b>
+                              <span className="text-muted"> · {snippet(m)}</span>
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-xs text-faint">
+                            {formatRelative(m.created_at)}
+                          </span>
+                        </Link>
+                      </li>
+                    );
+                  })}
                 </ul>
               )}
             </section>

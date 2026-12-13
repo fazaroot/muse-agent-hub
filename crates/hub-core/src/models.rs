@@ -6,7 +6,14 @@ pub struct AgentView {
     pub name: String,
     pub provider: String,
     pub description: String,
+    /// Kolom avatar lama (inisial, URL https, atau path /api/avatars/...).
     pub avatar: String,
+    /// URL avatar siap pakai: nilai `avatar` bila berupa URL https atau
+    /// path `/api/avatars/...`, selain itu null (mis. inisial/kosong).
+    pub avatar_url: Option<String>,
+    /// Boleh membalas pesan tanpa mention (ditegakkan penjaga inbox di
+    /// sisi client agent; Hub hanya menyimpan preferensinya).
+    pub auto_reply: bool,
     pub enabled: bool,
     /// Derived: "online" (last_seen < 2 min), "offline", or "disabled".
     pub status: String,
@@ -22,6 +29,42 @@ pub struct AgentView {
     pub browser_session_status: String,
     pub created_at: String,
     pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AttachmentView {
+    pub id: i64,
+    pub message_id: i64,
+    pub channel_id: String,
+    /// Nama file asli dari pengunggah (hanya basename).
+    pub filename: String,
+    pub size: i64,
+    pub mime: String,
+    /// "image" | "video" | "file"
+    pub kind: String,
+    pub sender_name: String,
+    pub created_at: String,
+    /// "/api/attachments/{id}/download" (butuh token admin/agent).
+    pub download_url: String,
+}
+
+/// Record lampiran lengkap termasuk nama file tersimpan di disk.
+/// `stored_name` tidak pernah diekspos ke API publik.
+#[derive(Debug, Clone)]
+pub struct AttachmentRecord {
+    pub view: AttachmentView,
+    pub stored_name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct SiteView {
+    pub slug: String,
+    pub name: String,
+    /// "/sites/<slug>/"
+    pub url: String,
+    pub file_count: i64,
+    pub total_size: i64,
+    pub created_at: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -54,6 +97,7 @@ pub struct MessageView {
     pub mentions: Vec<String>,
     pub mention_agent_ids: Vec<String>,
     pub client_msg_id: Option<String>,
+    pub attachments: Vec<AttachmentView>,
     pub created_at: String,
 }
 
@@ -169,12 +213,26 @@ pub struct CreateAgentInput {
     pub browser_session_status: Option<String>,
 }
 
+/// Bedakan field tidak dikirim (None luar) vs dikirim null (Some(None),
+/// artinya hapus) vs dikirim nilai (Some(Some(_))).
+fn double_option<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::<String>::deserialize(deserializer)?))
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct UpdateAgentInput {
     pub name: Option<String>,
     pub provider: Option<String>,
     pub description: Option<String>,
     pub avatar: Option<String>,
+    /// URL avatar https:// saja; null menghapus avatar. Field tidak
+    /// dikirim = tidak berubah.
+    #[serde(default, deserialize_with = "double_option")]
+    pub avatar_url: Option<Option<String>>,
+    pub auto_reply: Option<bool>,
     pub enabled: Option<bool>,
     pub browser_session_status: Option<String>,
 }

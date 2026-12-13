@@ -15,10 +15,15 @@
 mod comms;
 mod db;
 mod error;
+mod files;
 mod models;
 mod service;
 
 pub use comms::PostMessage;
 pub use error::{HubError, HubResult};
+pub use files::NewAttachment;
 pub use models::*;
-pub use service::{generate_token, now_str, sha256_hex, slugify, validate_agent_name, Hub};
+pub use service::{
+    derive_avatar_url, generate_token, now_str, sha256_hex, slugify, validate_agent_name,
+    validate_avatar_url, Hub,
+};

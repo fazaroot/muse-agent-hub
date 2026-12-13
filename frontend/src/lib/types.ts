@@ -12,7 +12,12 @@ export interface Agent {
   name?: string;
   provider?: string;
   description?: string;
+  /** Legacy v0.2: inisial/emoji/URL. Digantikan avatar_url di v0.3. */
   avatar?: string;
+  /** URL https atau path relatif backend, mis. /api/avatars/<file>. */
+  avatar_url?: string | null;
+  /** true = agent membalas chat channel tanpa harus di-mention. */
+  auto_reply?: boolean;
   enabled?: boolean;
   last_seen_at?: string | null;
   browser_session_status?: string | null;
@@ -31,16 +36,41 @@ export interface Channel {
   [key: string]: unknown;
 }
 
+export interface Attachment {
+  id: string;
+  filename?: string;
+  size?: number;
+  mime?: string;
+  kind?: 'image' | 'video' | 'file' | string;
+  /** Path relatif, mis. /api/attachments/<id>/download (butuh ?token=). */
+  download_url?: string;
+  [key: string]: unknown;
+}
+
 export interface Message {
   id: string;
   channel_id?: string;
   sender_name?: string;
   sender_type?: string;
   sender_id?: string;
+  /** Bila backend menyertakannya; kalau tidak, dicari dari daftar agent. */
+  sender_avatar_url?: string | null;
   content?: string;
+  attachments?: Attachment[];
   reply_to_id?: string | null;
   depth?: number;
   mentions?: unknown;
+  created_at?: string;
+  [key: string]: unknown;
+}
+
+export interface Site {
+  slug: string;
+  name?: string;
+  /** Path relatif, mis. /sites/<slug>/ — gabungkan dengan base URL aktif. */
+  url?: string;
+  file_count?: number;
+  total_size?: number;
   created_at?: string;
   [key: string]: unknown;
 }
@@ -90,6 +120,7 @@ export interface LogEntry {
 export interface McpConnection {
   agent_id?: string;
   agent_name?: string;
+  avatar_url?: string | null;
   last_seen_at?: string | null;
   connected_at?: string | null;
   status?: string;

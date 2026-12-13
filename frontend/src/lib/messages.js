@@ -11,6 +11,15 @@ export function normalizeMessage(m) {
     ...m,
     id: String(m.id),
     reply_to_id: m.reply_to_id == null ? m.reply_to_id : String(m.reply_to_id),
+    // Lampiran ikut terbawa apa adanya; id-nya saja dinormalisasi ke
+    // string seperti id pesan (REST angka vs WS string).
+    ...(Array.isArray(m.attachments)
+      ? {
+          attachments: m.attachments.map((a) =>
+            a && typeof a === 'object' ? { ...a, id: String(a.id) } : a,
+          ),
+        }
+      : {}),
   };
 }
 

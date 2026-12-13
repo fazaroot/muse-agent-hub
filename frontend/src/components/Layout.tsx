@@ -7,6 +7,7 @@ const NAV = [
   { to: '/agents', label: 'Agent', icon: 'M12 3a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4 21c0-4 3.6-6 8-6s8 2 8 6' },
   { to: '/channels', label: 'Channel', icon: 'M4 5h16v11H9l-5 4z' },
   { to: '/tasks', label: 'Tugas', icon: 'M5 4h14v17H5zM9 9l2 2 4-4M9 15h6' },
+  { to: '/deploy', label: 'Deploy', icon: 'M12 16V4M7 9l5-5 5 5M4 16v4h16v-4' },
   { to: '/mcp', label: 'MCP', icon: 'M9 3v6M15 3v6M6 9h12v4a6 6 0 0 1-12 0zM12 19v3' },
   { to: '/logs', label: 'Log', icon: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4' },
   { to: '/settings', label: 'Pengaturan', icon: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.5 4.5l2 2M17.5 17.5l2 2M19.5 4.5l-2 2M6.5 17.5l-2 2' },

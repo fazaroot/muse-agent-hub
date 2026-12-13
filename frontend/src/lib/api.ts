@@ -2,6 +2,7 @@ import { cleanBackendUrl, useStore } from '../store/useStore';
 import { normalizeMessage, normalizeMessages } from './messages';
 import type {
   Agent,
+  Attachment,
   Channel,
   Dashboard,
   Health,
@@ -9,6 +10,7 @@ import type {
   McpConnection,
   Message,
   ServerSettings,
+  Site,
   TaskItem,
 } from './types';
 
@@ -55,6 +57,63 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
       (data as Json | null)?.error ??
       (data as Json | null)?.message ??
       `Permintaan gagal (HTTP ${res.status})`;
+    throw new ApiError(String(msg), res.status);
+  }
+  return data as T;
+}
+
+/**
+ * Gabungkan path relatif backend (mis. /api/avatars/x.png, /sites/slug/)
+ * dengan base URL aktif — berlaku sama untuk mode lokal .so maupun remote.
+ * URL absolut http(s) dikembalikan apa adanya.
+ */
+export function resolveBackendUrl(pathOrUrl?: string | null): string | null {
+  if (!pathOrUrl) return null;
+  if (/^https?:\/\//i.test(pathOrUrl)) return pathOrUrl;
+  return `${base()}${pathOrUrl.startsWith('/') ? '' : '/'}${pathOrUrl}`;
+}
+
+/** URL unduh/preview lampiran; download butuh token admin sebagai query. */
+export function attachmentUrl(att: Attachment): string {
+  const raw = att.download_url ?? `/api/attachments/${encodeURIComponent(att.id)}/download`;
+  const url = resolveBackendUrl(raw) ?? raw;
+  const { adminToken } = useStore.getState();
+  if (!adminToken) return url;
+  return `${url}${url.includes('?') ? '&' : '?'}token=${encodeURIComponent(adminToken)}`;
+}
+
+/** URL publik situs hasil deploy dari base URL backend yang aktif. */
+export function siteUrl(site: Site): string {
+  return resolveBackendUrl(site.url ?? `/sites/${encodeURIComponent(site.slug)}/`) ?? '';
+}
+
+/** POST multipart/form-data; Content-Type dibiarkan browser yang mengisi boundary. */
+async function postMultipart<T>(path: string, form: FormData): Promise<T> {
+  const { adminToken } = useStore.getState();
+  const headers: Record<string, string> = {};
+  if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+  let res: Response;
+  try {
+    res = await fetch(`${base()}${path}`, { method: 'POST', headers, body: form });
+  } catch {
+    throw new ApiError(
+      `Tidak dapat menjangkau backend di ${base()}. Periksa Backend URL dan pastikan server berjalan.`,
+    );
+  }
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  if (!res.ok) {
+    const msg =
+      (data as Json | null)?.error ??
+      (data as Json | null)?.message ??
+      `Unggahan gagal (HTTP ${res.status})`;
     throw new ApiError(String(msg), res.status);
   }
   return data as T;
@@ -112,10 +171,32 @@ export const api = {
   async agents(): Promise<Agent[]> {
     return normalizeList<Agent>(await get('/api/agents'), 'agents');
   },
-  createAgent: (body: { name: string; provider?: string; description?: string; avatar?: string }) =>
-    post<{ agent?: Agent; token?: string }>('/api/agents', body),
-  updateAgent: (id: string, body: Partial<Agent>) =>
-    patch<Json>(`/api/agents/${encodeURIComponent(id)}`, body),
+  createAgent: (body: {
+    name: string;
+    provider?: string;
+    description?: string;
+    avatar_url?: string;
+  }) => post<{ agent?: Agent; token?: string }>('/api/agents', body),
+  /** PATCH profil: description, avatar_url (https atau null untuk hapus), auto_reply. */
+  updateAgent: (
+    id: string,
+    body: {
+      name?: string;
+      provider?: string;
+      description?: string;
+      avatar_url?: string | null;
+      auto_reply?: boolean;
+    },
+  ) => patch<Json>(`/api/agents/${encodeURIComponent(id)}`, body),
+  /** Upload file gambar avatar (multipart field "file") -> {avatar_url}. */
+  async uploadAgentAvatar(id: string, file: File): Promise<{ avatar_url?: string }> {
+    const form = new FormData();
+    form.append('file', file);
+    return postMultipart<{ avatar_url?: string }>(
+      `/api/agents/${encodeURIComponent(id)}/avatar`,
+      form,
+    );
+  },
   deleteAgent: (id: string) => del<Json>(`/api/agents/${encodeURIComponent(id)}`),
   rotateToken: (id: string) =>
     post<{ token?: string }>(`/api/agents/${encodeURIComponent(id)}/rotate-token`),
@@ -171,6 +252,24 @@ export const api = {
     const msg = (res as { message?: Message })?.message ?? (res as Message);
     return msg && msg.id != null ? { message: normalizeMessage(msg) } : {};
   },
+  /** Kirim lampiran (multipart file + content/client_msg_id opsional) -> message view. */
+  async sendAttachment(
+    channelId: string,
+    file: File,
+    content?: string,
+    clientMsgId?: string,
+  ): Promise<{ message?: Message }> {
+    const form = new FormData();
+    form.append('file', file);
+    if (content) form.append('content', content);
+    if (clientMsgId) form.append('client_msg_id', clientMsgId);
+    const res = await postMultipart<Message | { message?: Message }>(
+      `/api/channels/${encodeURIComponent(channelId)}/attachments`,
+      form,
+    );
+    const msg = (res as { message?: Message })?.message ?? (res as Message);
+    return msg && msg.id != null ? { message: normalizeMessage(msg) } : {};
+  },
   async searchMessages(q: string): Promise<Message[]> {
     return normalizeMessages(
       normalizeList<Message>(
@@ -192,8 +291,17 @@ export const api = {
     description?: string;
     priority?: string;
     expires_at?: string;
+    /** Nama lama dari halaman Tugas; diterjemahkan ke kontrak backend. */
     agent_ids?: string[];
-  }) => post<Json>('/api/tasks', body),
+    assigned_agent_ids?: string[];
+  }) => {
+    const { agent_ids, assigned_agent_ids, ...rest } = body;
+    const assigned = assigned_agent_ids ?? agent_ids;
+    return post<Json>('/api/tasks', {
+      ...rest,
+      ...(assigned?.length ? { assigned_agent_ids: assigned } : {}),
+    });
+  },
   async task(id: string): Promise<TaskItem> {
     const d = await get<Json>(`/api/tasks/${encodeURIComponent(id)}`);
     const t = (d?.task as TaskItem | undefined) ?? (d as unknown as TaskItem);
@@ -242,4 +350,24 @@ export const api = {
   async mcpConnections(): Promise<McpConnection[]> {
     return normalizeList<McpConnection>(await get('/api/mcp/connections'), 'connections');
   },
+
+  // ---- Deploy situs static ----
+  async sites(): Promise<Site[]> {
+    return normalizeList<Site>(await get('/api/sites'), 'sites');
+  },
+  /** Deploy zip/html (multipart file + name/slug opsional) -> {site}. */
+  async deploySite(
+    file: File,
+    name?: string,
+    slug?: string,
+  ): Promise<{ site?: Site }> {
+    const form = new FormData();
+    form.append('file', file);
+    if (name?.trim()) form.append('name', name.trim());
+    if (slug?.trim()) form.append('slug', slug.trim());
+    const res = await postMultipart<{ site?: Site } | Site>('/api/sites', form);
+    const site = (res as { site?: Site })?.site ?? (res as Site);
+    return site && site.slug ? { site } : {};
+  },
+  deleteSite: (slug: string) => del<Json>(`/api/sites/${encodeURIComponent(slug)}`),
 };

@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { resolveBackendUrl } from '../lib/api';
 import { initials } from '../lib/format';
 
 export function Logo({ size = 40 }: { size?: number }) {
@@ -60,26 +61,113 @@ export function Badge({
   );
 }
 
-export function Avatar({ name, avatar, size = 38 }: { name?: string; avatar?: string; size?: number }) {
-  if (avatar && /^https?:\/\//.test(avatar)) {
+/** Warna fallback avatar yang stabil per nama (hue dari hash nama). */
+function avatarHue(name?: string): number {
+  let h = 0;
+  for (const ch of name ?? '?') h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return h;
+}
+
+/**
+ * Avatar bersama: gambar dari avatar_url (https atau path relatif backend
+ * yang digabung base URL aktif), fallback inisial berwarna bila kosong
+ * atau gambar gagal dimuat (onError). `avatar` = field legacy v0.2.
+ */
+export function Avatar({
+  name,
+  avatarUrl,
+  avatar,
+  size = 38,
+}: {
+  name?: string;
+  avatarUrl?: string | null;
+  avatar?: string | null;
+  size?: number;
+}) {
+  const raw = avatarUrl ?? avatar ?? null;
+  const src =
+    raw && (/^https?:\/\//i.test(raw) || raw.startsWith('/'))
+      ? resolveBackendUrl(raw)
+      : null;
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [src]);
+
+  if (src && !failed) {
     return (
       <img
-        src={avatar}
+        src={src}
         alt={name ?? 'avatar'}
         width={size}
         height={size}
+        loading="lazy"
+        onError={() => setFailed(true)}
         className="shrink-0 rounded-full border border-neon2/40 object-cover"
         style={{ width: size, height: size }}
       />
     );
   }
+  const hue = avatarHue(name);
   return (
     <div
-      className="flex shrink-0 items-center justify-center rounded-full border border-neon2/40 bg-gradient-to-br from-neon/35 to-neon2/15 font-bold text-neon3"
-      style={{ width: size, height: size, fontSize: size * 0.36 }}
+      className="flex shrink-0 items-center justify-center rounded-full border font-bold"
+      style={{
+        width: size,
+        height: size,
+        fontSize: size * 0.36,
+        borderColor: `hsla(${hue}, 90%, 60%, .45)`,
+        background: `linear-gradient(135deg, hsla(${hue}, 90%, 55%, .38), hsla(${(hue + 40) % 360}, 90%, 55%, .16))`,
+        color: `hsl(${hue}, 95%, 78%)`,
+      }}
       aria-hidden
     >
-      {avatar && avatar.length <= 2 ? avatar : initials(name)}
+      {raw && raw.length <= 2 && !raw.startsWith('/') ? raw : initials(name)}
+    </div>
+  );
+}
+
+/**
+ * Pagination Previous/Next bersama. Tidak tampil bila hanya satu halaman.
+ * Label: "Halaman x dari y · menampilkan a–b dari n".
+ */
+export function Pagination({
+  page,
+  totalPages,
+  total,
+  start,
+  end,
+  onPage,
+}: {
+  page: number;
+  totalPages: number;
+  total: number;
+  start: number;
+  end: number;
+  onPage: (page: number) => void;
+}) {
+  if (totalPages <= 1) return null;
+  return (
+    <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm text-muted" aria-live="polite">
+        Halaman {page} dari {totalPages} · menampilkan {start}–{end} dari {total}
+      </p>
+      <div className="flex gap-2">
+        <Btn
+          variant="ghost"
+          className="px-3 py-1.5 text-xs"
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+        >
+          ← Previous
+        </Btn>
+        <Btn
+          variant="ghost"
+          className="px-3 py-1.5 text-xs"
+          disabled={page >= totalPages}
+          onClick={() => onPage(page + 1)}
+        >
+          Next →
+        </Btn>
+      </div>
     </div>
   );
 }

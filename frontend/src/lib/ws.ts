@@ -23,17 +23,22 @@ function extractMessage(data: unknown): Message | null {
   if (!data || typeof data !== 'object') return null;
   const obj = data as Record<string, unknown>;
   const candidates: unknown[] = [obj, obj.message, obj.payload, obj.data];
+  const isMessage = (m: Record<string, unknown>) =>
+    typeof m.channel_id === 'string' &&
+    m.id != null &&
+    // Pesan lampiran-saja bisa tanpa content; attachments tetap terbawa.
+    (typeof m.content === 'string' || Array.isArray(m.attachments));
   for (const c of candidates) {
     if (c && typeof c === 'object') {
       const m = c as Record<string, unknown>;
-      if (typeof m.channel_id === 'string' && typeof m.content === 'string' && m.id != null) {
+      if (isMessage(m)) {
         return { ...(m as unknown as Message), id: String(m.id) };
       }
       // Bungkus bersarang satu level lagi, mis. payload.message
       const inner = (m as Record<string, unknown>).message;
       if (inner && typeof inner === 'object') {
         const im = inner as Record<string, unknown>;
-        if (typeof im.channel_id === 'string' && typeof im.content === 'string' && im.id != null) {
+        if (isMessage(im)) {
           return { ...(im as unknown as Message), id: String(im.id) };
         }
       }

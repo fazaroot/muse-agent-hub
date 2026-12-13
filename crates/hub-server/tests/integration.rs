@@ -14,7 +14,9 @@ async fn spawn() -> TestServer {
     let dir = std::env::temp_dir().join(format!("muse-agent-hub-test-{}", uuid_like()));
     std::fs::create_dir_all(&dir).unwrap();
     let hub = Hub::open(&dir).unwrap();
-    let state = AppState::new(hub, "test-admin-token".to_string());
+    let mut state = AppState::new(hub, "test-admin-token".to_string());
+    state.data_dir = dir.clone();
+    state.frontend_dir = None;
     let app = build_app(state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -210,7 +212,7 @@ async fn full_hub_flow() {
     let (status, v) = srv.mcp(&alpha_token, "tools/list", json!({})).await;
     assert_eq!(status, 200);
     let tools = v["result"]["tools"].as_array().unwrap();
-    assert_eq!(tools.len(), 14);
+    assert_eq!(tools.len(), 17);
     for t in tools {
         assert!(t["inputSchema"]["properties"].is_object(), "tool {} schema", t["name"]);
     }

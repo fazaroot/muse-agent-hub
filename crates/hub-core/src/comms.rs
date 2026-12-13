@@ -1,5 +1,6 @@
 use crate::error::{HubError, HubResult};
 use crate::models::*;
+use crate::files::attachments_for_messages;
 use crate::service::{agent_view, audit, channel_view, is_member, now_str, resolve_channel_id, Hub};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -26,12 +27,13 @@ fn map_message(r: &rusqlite::Row) -> rusqlite::Result<MessageView> {
         mentions: serde_json::from_str(&mentions_json).unwrap_or_default(),
         mention_agent_ids: serde_json::from_str(&ids_json).unwrap_or_default(),
         client_msg_id: r.get(12)?,
+        attachments: Vec::new(), // diisi attachments_for_messages
         created_at: r.get(13)?,
     })
 }
 
 fn message_by_id(conn: &Connection, id: i64) -> HubResult<MessageView> {
-    conn.query_row(
+    let mut msg = conn.query_row(
         &format!(
             "SELECT {} FROM messages m JOIN channels c ON c.id=m.channel_id WHERE m.id=?1",
             MSG_COLS
@@ -40,7 +42,9 @@ fn message_by_id(conn: &Connection, id: i64) -> HubResult<MessageView> {
         map_message,
     )
     .optional()?
-    .ok_or_else(|| HubError::not_found(format!("message {} not found", id)))
+    .ok_or_else(|| HubError::not_found(format!("message {} not found", id)))?;
+    attachments_for_messages(conn, std::slice::from_mut(&mut msg))?;
+    Ok(msg)
 }
 
 fn parse_mentions(conn: &Connection, content: &str) -> HubResult<(Vec<String>, Vec<String>)> {
@@ -319,8 +323,11 @@ impl Hub {
              WHERE m.content LIKE ?1 ORDER BY m.id DESC LIMIT ?2",
             MSG_COLS
         ))?;
-        let rows = stmt.query_map(params![pattern, limit.clamp(1, 500)], map_message)?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let mut rows: Vec<MessageView> =
+            stmt.query_map(params![pattern, limit.clamp(1, 500)], map_message)?.collect::<Result<_, _>>()?;
+        drop(stmt);
+        attachments_for_messages(&conn, &mut rows)?;
+        Ok(rows)
     }
 
     pub fn mark_message_read_admin(&self, message_id: i64) -> HubResult<()> {
@@ -369,6 +376,7 @@ impl Hub {
                 }
             }
         }
+        attachments_for_messages(&conn, &mut messages)?;
         drop(conn);
         self.expire_tasks()?;
         let tasks = self
@@ -646,9 +654,10 @@ impl Hub {
             "SELECT {} FROM messages m JOIN channels c ON c.id=m.channel_id ORDER BY m.id DESC LIMIT 10",
             MSG_COLS
         ))?;
-        let recent_messages: Vec<MessageView> =
+        let mut recent_messages: Vec<MessageView> =
             stmt.query_map([], map_message)?.collect::<Result<_, _>>()?;
         drop(stmt);
+        attachments_for_messages(&conn, &mut recent_messages)?;
         let mut stmt =
             conn.prepare("SELECT id FROM tasks ORDER BY updated_at DESC LIMIT 10")?;
         let task_ids: Vec<String> =
@@ -677,9 +686,10 @@ impl Hub {
              WHERE m.sender_agent_id=?1 ORDER BY m.id DESC LIMIT 50",
             MSG_COLS
         ))?;
-        let messages: Vec<MessageView> =
+        let mut messages: Vec<MessageView> =
             stmt.query_map([&agent.id], map_message)?.collect::<Result<_, _>>()?;
         drop(stmt);
+        attachments_for_messages(&conn, &mut messages)?;
         let mut stmt = conn.prepare(
             "SELECT task_id FROM task_assignments WHERE agent_id=?1 ORDER BY assigned_at DESC LIMIT 50",
         )?;
@@ -726,6 +736,8 @@ fn list_messages_locked(
     let mut rows: Vec<MessageView> = stmt
         .query_map(params![channel_id, before_id, limit], map_message)?
         .collect::<Result<_, _>>()?;
+    drop(stmt);
+    attachments_for_messages(conn, &mut rows)?;
     rows.reverse(); // chronological ascending for display
     Ok(rows)
 }

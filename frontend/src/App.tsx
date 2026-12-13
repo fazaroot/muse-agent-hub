@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard';
 import Agents from './pages/Agents';
 import Channels from './pages/Channels';
 import Tasks from './pages/Tasks';
+import Deploy from './pages/Deploy';
 import Mcp from './pages/Mcp';
 import Logs from './pages/Logs';
 import Settings from './pages/Settings';
@@ -158,6 +159,7 @@ export default function App() {
           <Route path="agents" element={<Guarded><Agents /></Guarded>} />
           <Route path="channels" element={<Guarded><Channels /></Guarded>} />
           <Route path="tasks" element={<Guarded><Tasks /></Guarded>} />
+          <Route path="deploy" element={<Guarded><Deploy /></Guarded>} />
           <Route path="mcp" element={<Guarded><Mcp /></Guarded>} />
           <Route path="logs" element={<Guarded><Logs /></Guarded>} />
           <Route path="settings" element={<Settings />} />

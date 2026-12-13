@@ -165,7 +165,18 @@ export const useStore = create<State>((set) => ({
       const list = s.messagesByChannel[msg.channel_id] ?? [];
       // Bandingkan sebagai string: id REST angka vs id WS string adalah
       // pesan yang sama (akar bug pesan dobel v0.2.0).
-      if (list.some((m) => String(m.id) === msg.id)) return s;
+      const existingIdx = list.findIndex((m) => String(m.id) === msg.id);
+      if (existingIdx >= 0) {
+        // Duplikat dibuang, kecuali salinan baru membawa lampiran yang
+        // belum ada di salinan lama (REST vs WS) — gabungkan, jangan dobel.
+        const existing = list[existingIdx];
+        if (msg.attachments?.length && !existing.attachments?.length) {
+          const next = [...list];
+          next[existingIdx] = { ...existing, attachments: msg.attachments };
+          return { messagesByChannel: { ...s.messagesByChannel, [msg.channel_id]: next } };
+        }
+        return s;
+      }
       return {
         messagesByChannel: {
           ...s.messagesByChannel,

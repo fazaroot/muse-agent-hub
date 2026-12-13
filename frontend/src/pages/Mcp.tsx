@@ -2,27 +2,40 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { copyText, formatTime, isOnline } from '../lib/format';
+import { paginate } from '../lib/pagination';
 import type { McpConnection } from '../lib/types';
 import { cleanBackendUrl, useStore } from '../store/useStore';
-import { Avatar, Badge, Btn, Empty, ErrorBox, Loading, PageTitle } from '../components/ui';
+import { Avatar, Badge, Btn, Empty, ErrorBox, Loading, PageTitle, Pagination } from '../components/ui';
+
+const PER_PAGE = 4;
 
 export default function Mcp() {
   const backendUrl = useStore((s) => s.backendUrl);
+  const agents = useStore((s) => s.agents);
+  const setAgents = useStore((s) => s.setAgents);
   const [connections, setConnections] = useState<McpConnection[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      setConnections(await api.mcpConnections());
+      const [conns, ags] = await Promise.all([
+        api.mcpConnections(),
+        api.agents().catch(() => []),
+      ]);
+      setConnections(conns);
+      if (ags.length) setAgents(ags);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal memuat koneksi MCP');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [setAgents]);
+
+  const pageData = paginate(connections, page, PER_PAGE);
 
   useEffect(() => {
     void load();
@@ -73,13 +86,20 @@ export default function Mcp() {
           hint="Belum ada agent yang terhubung ke endpoint MCP backend. Ikuti petunjuk di bawah untuk menghubungkan klien MCP kamu."
         />
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {connections.map((c, i) => {
+        <>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {pageData.items.map((c, i) => {
             const online = c.status === 'connected' || c.status === 'online' || isOnline(c.last_seen_at);
+            const agent = agents.find((a) => a.id === c.agent_id);
             return (
               <article key={c.agent_id ?? i} className="glass p-4">
                 <div className="flex items-center gap-3">
-                  <Avatar name={c.agent_name} size={42} />
+                  <Avatar
+                    name={c.agent_name ?? agent?.name}
+                    avatarUrl={c.avatar_url ?? agent?.avatar_url}
+                    avatar={agent?.avatar}
+                    size={42}
+                  />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-bold text-fg">{c.agent_name ?? c.agent_id ?? 'Agent'}</p>
                     <p className="text-xs text-faint">ID: {c.agent_id ?? '-'}</p>
@@ -100,6 +120,15 @@ export default function Mcp() {
             );
           })}
         </div>
+        <Pagination
+          page={pageData.page}
+          totalPages={pageData.totalPages}
+          total={pageData.total}
+          start={pageData.start}
+          end={pageData.end}
+          onPage={setPage}
+        />
+        </>
       )}
 
       <section className="glass mt-6 space-y-4 p-5">

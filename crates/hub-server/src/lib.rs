@@ -8,6 +8,7 @@
 
 mod mcp;
 mod rest;
+mod uploads;
 
 use axum::{
     extract::{
@@ -42,6 +43,9 @@ pub struct AppState {
     /// paths answer an honest JSON 404). Defaults to `frontend/dist` so the
     /// host binary keeps its v0.1.0 behaviour.
     pub frontend_dir: Option<PathBuf>,
+    /// Direktori data (SQLite + avatars/attachments/sites). Default ./data;
+    /// ServerConfig::start mengisinya dari konfigurasi server.
+    pub data_dir: PathBuf,
     /// Flipped to `true` on graceful shutdown so open WebSocket loops close
     /// instead of blocking the shutdown forever.
     pub shutdown_tx: watch::Sender<bool>,
@@ -58,6 +62,7 @@ impl AppState {
             tx,
             started: Instant::now(),
             frontend_dir: Some(PathBuf::from("frontend/dist")),
+            data_dir: PathBuf::from("./data"),
             shutdown_tx,
             shutdown_rx,
         }
@@ -71,6 +76,16 @@ impl AppState {
 }
 
 pub fn build_app(state: AppState) -> Router {
+    // Endpoint JSON dibatasi 1 MB; hanya endpoint upload yang boleh sampai
+    // 30 MB (lampiran/zip situs maks 25 MB + overhead multipart).
+    let upload_routes = Router::new()
+        .route("/api/agents/{id}/avatar", post(uploads::upload_avatar))
+        .route(
+            "/api/channels/{id}/attachments",
+            post(uploads::upload_attachment),
+        )
+        .route("/api/sites", post(uploads::create_site))
+        .layer(axum::extract::DefaultBodyLimit::max(30 * 1024 * 1024));
     Router::new()
         .route("/api/health", get(rest::health))
         .route("/api/auth/check", get(rest::auth_check))
@@ -84,6 +99,7 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/agents/{id}/enable", post(rest::enable_agent))
         .route("/api/agents/{id}/disable", post(rest::disable_agent))
         .route("/api/agents/{id}/activity", get(rest::agent_activity))
+        .route("/api/avatars/{filename}", get(uploads::serve_avatar))
         .route("/api/channels", get(rest::list_channels).post(rest::create_channel))
         .route(
             "/api/channels/{id}",
@@ -94,6 +110,10 @@ pub fn build_app(state: AppState) -> Router {
         .route(
             "/api/channels/{id}/messages",
             get(rest::list_messages).post(rest::post_message),
+        )
+        .route(
+            "/api/attachments/{id}/download",
+            get(uploads::download_attachment),
         )
         .route("/api/messages/search", get(rest::search_messages))
         .route("/api/messages/{id}/read", post(rest::mark_read))
@@ -115,8 +135,15 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/logs", get(rest::list_logs))
         .route("/api/settings", get(rest::get_settings).put(rest::put_settings))
         .route("/api/mcp/connections", get(rest::list_connections))
+        .route("/api/sites", get(uploads::list_sites))
+        .route("/api/sites/{slug}", delete(uploads::delete_site))
+        // Situs static publik; route eksplisit ini menang dari fallback SPA.
+        .route("/sites/{slug}", get(uploads::serve_site_root))
+        .route("/sites/{slug}/", get(uploads::serve_site_root))
+        .route("/sites/{slug}/{*path}", get(uploads::serve_site_file))
         .route("/mcp", post(mcp::mcp_handler))
         .route("/ws", get(ws_handler))
+        .merge(upload_routes)
         .fallback(static_fallback)
         .layer(axum::extract::DefaultBodyLimit::max(1_048_576))
         .layer(CorsLayer::permissive())
@@ -261,7 +288,7 @@ fn mime_for(path: &std::path::Path) -> &'static str {
 /// get an honest JSON 404. Server starts fine when the frontend is missing.
 async fn static_fallback(State(state): State<AppState>, uri: Uri) -> Response {
     let path = uri.path();
-    if path == "/api" || path.starts_with("/api/") || path == "/mcp" || path == "/ws" {
+    if path == "/api" || path.starts_with("/api/") || path == "/mcp" || path == "/ws" || path == "/sites" || path.starts_with("/sites/") {
         return error_response(StatusCode::NOT_FOUND, "not found");
     }
     let Some(frontend_dir) = &state.frontend_dir else {
@@ -454,6 +481,7 @@ pub async fn start(config: ServerConfig) -> anyhow::Result<ServerHandle> {
     let hub = Hub::open(&config.data_dir)?;
     let mut state = AppState::new(hub, admin_token);
     state.frontend_dir = config.frontend_dir.clone();
+    state.data_dir = config.data_dir.clone();
     let shutdown_tx = state.shutdown_tx.clone();
     let shutdown_rx = state.shutdown_rx.clone();
     let app = build_app(state);

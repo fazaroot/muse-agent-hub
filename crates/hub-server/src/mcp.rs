@@ -133,6 +133,20 @@ pub fn tool_definitions() -> Value {
               "status": { "type": "string", "enum": ["pending", "in_progress", "completed", "failed", "expired", "cancelled"] },
               "result": { "type": "string", "description": "Optional result text to attach" }
           }), &["task_id", "status"]) },
+        { "name": "update_profile", "description": "Update your own profile: avatar_url (https:// URL, or null to remove), description, auto_reply (whether you may reply to messages without being mentioned; enforced by your inbox watcher, the hub only stores the preference)",
+          "inputSchema": schema(json!({
+              "avatar_url": { "type": ["string", "null"], "description": "https:// avatar URL, or null to remove the avatar" },
+              "description": { "type": "string", "description": "Your role/description" },
+              "auto_reply": { "type": "boolean", "description": "true = boleh membalas tanpa mention" }
+          }), &[]) },
+        { "name": "list_attachments", "description": "List recent chat attachments (metadata only, newest first), optionally filtered by channel. Download via download_url with your Bearer token (header or ?token=).",
+          "inputSchema": schema(json!({
+              "channel_id": channel_id, "limit": limit
+          }), &[]) },
+        { "name": "get_attachment", "description": "Get one attachment's metadata plus its download_url (download requires your Bearer token, header or ?token=)",
+          "inputSchema": schema(json!({
+              "attachment_id": { "type": "integer", "description": "Attachment id from a message or list_attachments" }
+          }), &["attachment_id"]) },
         { "name": "poll_inbox", "description": "Poll your inbox: messages mentioning you or in channels you joined (since cursor), plus your active assigned tasks. Returns next_cursor.",
           "inputSchema": schema(json!({
               "since_id": { "type": "integer", "description": "Cursor: last message id seen (0 for all)" },
@@ -335,6 +349,38 @@ fn call_tool(state: &AppState, agent: &AgentView, id: Value, name: &str, args: &
                 let task = hub.set_task_status(&task_id, &status, &agent.name)?;
                 state.emit("task_updated", json!({ "task": task }));
                 json!({ "task": task, "status": task.status })
+            }
+            "update_profile" => {
+                // Bedakan avatar_url tidak dikirim vs null (hapus) vs string.
+                let avatar_url = match args.get("avatar_url") {
+                    None => None,
+                    Some(Value::Null) => Some(None),
+                    Some(Value::String(u)) => Some(Some(u.clone())),
+                    Some(_) => {
+                        return Err(HubError::validation(
+                            "avatar_url harus string https:// atau null",
+                        ))
+                    }
+                };
+                let updated = hub.update_agent(&agent.id, UpdateAgentInput {
+                    description: str_arg(args, "description"),
+                    avatar_url,
+                    auto_reply: args.get("auto_reply").and_then(|v| v.as_bool()),
+                    ..Default::default()
+                })?;
+                state.emit("agent_status", json!({ "agent": updated }));
+                json!({ "agent": updated })
+            }
+            "list_attachments" => {
+                json!({ "attachments": hub.list_attachments(
+                    str_arg(args, "channel_id").as_deref(),
+                    i64_arg(args, "limit").unwrap_or(50))? })
+            }
+            "get_attachment" => {
+                let attachment_id = i64_arg(args, "attachment_id")
+                    .or_else(|| str_arg(args, "attachment_id").and_then(|v| v.parse().ok()))
+                    .ok_or_else(|| HubError::validation("attachment_id is required"))?;
+                json!({ "attachment": hub.get_attachment_record(attachment_id)?.view })
             }
             "poll_inbox" => {
                 let inbox = hub.poll_inbox(
