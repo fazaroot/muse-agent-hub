@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dedupeMessages, normalizeMessage, normalizeMessages } from './messages.ts';
+import { dedupeMessages, normalizeMessage, normalizeMessages } from './messages.js';
 
 // Regresi bug v0.2.0: pesan tampil dobel di UI karena id REST berupa
 // angka dan id event WebSocket berupa string, sehingga dedup gagal.
