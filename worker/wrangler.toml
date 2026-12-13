@@ -9,6 +9,9 @@ name = "muse-agent-hub"
 main = "src/index.ts"
 compatibility_date = "2025-06-01"
 workers_dev = true
+routes = [
+  { pattern = "hub.xcode.eu.org", custom_domain = true }
+]
 
 [observability]
 enabled = true

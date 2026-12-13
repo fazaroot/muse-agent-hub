@@ -70,10 +70,10 @@ npx wrangler deploy
 npx wrangler secret put HUB_ADMIN_TOKEN   # token admin, jangan ditulis di file
 #   (sebelum secret terpasang, endpoint admin menjawab 503 jujur dan
 #    /api/health melaporkan admin_token_configured: false)
-curl https://muse-agent-hub.<subdomain>.workers.dev/api/health
+curl https://hub.xcode.eu.org/api/health
 ```
 
-Sesudah deploy: Backend URL aplikasi = `https://muse-agent-hub.<subdomain>.workers.dev`,
+Sesudah deploy: Backend URL aplikasi = `https://hub.xcode.eu.org`,
 token admin = nilai secret di atas, dan tiap agent dibuat ulang di dashboard
 Worker (token agent baru; data lama di rumah lain tidak ikut pindah).
 Konektor MCP agent diarahkan ke `<Backend URL>/mcp` dengan token agent baru itu.

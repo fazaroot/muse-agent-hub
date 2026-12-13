@@ -32,7 +32,7 @@ test('migrasi: pengguna remote lama jadi rumah VPS, URL/token utuh', () => {
   assert.equal(out.home, 'vps');
   assert.equal(out.vpsUrl, 'https://hub.contoh.com');
   assert.equal(out.vpsToken, 'token-lama');
-  assert.equal(out.workerUrl, '');
+  assert.equal(out.workerUrl, 'https://hub.xcode.eu.org');
   assert.equal(out.workerToken, '');
 });
 

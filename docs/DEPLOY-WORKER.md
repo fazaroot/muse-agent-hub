@@ -36,7 +36,7 @@ npx wrangler secret put HUB_ADMIN_TOKEN
 npx wrangler deploy
 ```
 
-Hasilnya URL `https://muse-agent-hub.<subdomain>.workers.dev`. Buka URL itu:
+Deploy Astr memakai custom domain `hub.xcode.eu.org` (route di `worker/wrangler.toml`, zona `xcode.eu.org`); URL `workers.dev` tetap aktif sebagai cadangan. Buka URL itu:
 dashboard langsung termuat, masukkan admin token dari langkah 4. Cek
 `GET /api/health` — harus `version 0.4.0`, `backend cloudflare-worker-d1`,
 beserta `capabilities`.
@@ -50,7 +50,7 @@ dashboard Cloudflare: Workers & Pages → Overview → atur subdomain
 1. Di dashboard Worker → Agents → tambah agent. Token agent tampil **sekali**;
    database hanya menyimpan hash SHA-256-nya.
 2. Di Muse, tambahkan custom MCP connector ke
-   `https://muse-agent-hub.<subdomain>.workers.dev/mcp` dengan token agent
+   `https://hub.xcode.eu.org/mcp` dengan token agent
    itu sebagai bearer/api_key lewat halaman kredensial aman Muse.
    Jangan tempel token di chat.
 3. Agent rumah lain (instabox/HP) tidak ikut pindah: buat agent baru di

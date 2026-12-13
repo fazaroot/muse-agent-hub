@@ -24,9 +24,8 @@ export const ONDEVICE_URL = 'http://127.0.0.1:8787';
 export const VPS_PRESET_URL =
   'https://18787-agqxtdpn5ej4wiz2dpyeylpitq.instabox.tech';
 
-/** Placeholder contoh rumah Worker (bukan alamat asli siapa pun). */
-export const WORKER_PLACEHOLDER_URL =
-  'https://muse-agent-hub.<subdomain>.workers.dev';
+/** Preset rumah Worker: custom domain Worker Astr (bisa diubah pengguna). */
+export const WORKER_PLACEHOLDER_URL = 'https://hub.xcode.eu.org';
 
 export const SERVER_HOMES = [
   {
@@ -145,7 +144,9 @@ export function migrateServerSettings(stored, options) {
     vpsUrl = VPS_PRESET_URL;
   }
 
-  const workerUrl = typeof s.workerUrl === 'string' ? s.workerUrl.trim() : '';
+  const workerUrl =
+    (typeof s.workerUrl === 'string' ? s.workerUrl.trim() : '') ||
+    WORKER_PLACEHOLDER_URL;
   const workerToken =
     typeof s.workerToken === 'string' ? s.workerToken : '';
 

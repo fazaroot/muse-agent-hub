@@ -883,7 +883,7 @@ export default function Settings() {
         title="Cloudflare Worker"
         url={workerUrl}
         token={workerToken}
-        urlHint={`Contoh: ${WORKER_PLACEHOLDER_URL} — ganti <subdomain> dengan subdomain workers.dev kamu, tanpa /api di akhir.`}
+        urlHint={`Preset: ${WORKER_PLACEHOLDER_URL} — custom domain Worker Astr, bisa diganti URL Worker lain, tanpa /api di akhir.`}
         urlPlaceholder={WORKER_PLACEHOLDER_URL}
         active={backendMode === 'worker'}
         test={tests.worker}
