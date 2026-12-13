@@ -12,7 +12,7 @@
  * modul ini hanya memutuskan hasil migrasi & interpretasi health.
  */
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.4.1';
 
 /** Alamat server lokal tertanam di APK. */
 export const ONDEVICE_URL = 'http://127.0.0.1:8787';

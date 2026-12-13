@@ -1,4 +1,4 @@
-# Muse Agent Hub v0.4.0 — backend Cloudflare Worker + D1.
+# Muse Agent Hub v0.4.1 — backend Cloudflare Worker + D1.
 # Satu dari tiga rumah server (perangkat .so / VPS-instabox Rust / Worker+D1);
 # datanya terpisah, hanya satu yang aktif dipakai aplikasi pada satu waktu.
 #
@@ -22,13 +22,14 @@ HUB_BACKEND = "cloudflare-worker-d1"
 
 # Dashboard React yang sama dengan mode Rust, disajikan sebagai static assets.
 # Bangun dulu: (cd ../frontend && npm run build)
-# run_worker_first memastikan /api, /mcp, /ws, /sites selalu ditangani Worker,
-# bukan fallback SPA.
+# run_worker_first = true: SEMUA request lewat Worker dulu supaya gerbang
+# PIN dashboard (v0.4.1) tidak bisa dilewati dengan mengambil asset langsung.
+# Secret HUB_DASHBOARD_PIN_HASH: hash PBKDF2 dari /pin/buat-hash.
 [assets]
 directory = "../frontend/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/mcp", "/ws", "/sites/*"]
+run_worker_first = true
 
 # Database D1. Buat sekali lalu ganti database_id dengan id hasil perintah:
 #   npx wrangler d1 create muse-agent-hub

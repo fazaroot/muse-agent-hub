@@ -92,3 +92,29 @@ npx wrangler d1 migrations apply DB --local
 npx wrangler dev --port 8787 --var HUB_ADMIN_TOKEN:<token-tes>
 HUB_BASE=http://127.0.0.1:8787 HUB_ADMIN_TOKEN=<token-tes> npm run test:smoke
 ```
+
+## PIN dashboard web (v0.4.1)
+
+Dashboard web di URL Worker terkunci PIN server-side: tanpa cookie sesi PIN,
+pengunjung hanya melihat halaman PIN dan bundle dashboard tidak bisa diambil
+langsung. API `/api`, MCP `/mcp`, `/ws`, situs `/sites/<slug>/`, dan
+`/api/health` tidak digerbang PIN (tetap token admin/agent; situs publik
+sesuai desain). Sesi PIN berupa cookie HttpOnly+Secure+SameSite berlaku
+12 jam; tombol **Kunci dashboard (PIN)** di dashboard mengakhirinya.
+PIN salah 5 kali dari satu IP mengunci percobaan berikutnya (1 menit,
+berlipat sampai maks 60 menit) dan tercatat di audit log.
+
+Menetapkan/mengganti PIN milikmu:
+
+1. Buka `https://hub.xcode.eu.org/pin/buat-hash`, pilih PIN 6–12 digit.
+   Hash PBKDF2 dihitung di browser; PIN tidak dikirim ke server.
+2. Salin hasil hash, lalu di dashboard Cloudflare: Workers & Pages →
+   `muse-agent-hub` → Settings → Variables and Secrets → tambah/ubah secret
+   `HUB_DASHBOARD_PIN_HASH` dengan hash itu, simpan/deploy.
+   Alternatif terminal: `cd worker && npx wrangler secret put HUB_DASHBOARD_PIN_HASH`
+   lalu tempel hash-nya.
+3. Buka dashboard, masukkan PIN barumu. Mengganti PIN membatalkan semua
+   sesi PIN lama.
+
+PIN plaintext tidak pernah disimpan di repo, D1, atau chat; yang tersimpan
+hanya hash-nya sebagai Worker secret.

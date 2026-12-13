@@ -26,5 +26,5 @@
     "test": "node --test src/lib/messages.test.mjs src/lib/pagination.test.mjs src/lib/layout.test.mjs src/lib/serverHome.test.mjs"
   },
   "type": "module",
-  "version": "0.4.0"
+  "version": "0.4.1"
 }

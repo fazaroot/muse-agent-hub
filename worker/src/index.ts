@@ -1,4 +1,4 @@
-// Muse Agent Hub v0.4.0 — backend Cloudflare Worker + D1.
+// Muse Agent Hub v0.4.1 — backend Cloudflare Worker + D1.
 //
 // Paritas API dengan backend Rust (crates/hub-server + hub-core): REST /api/*
 // untuk dashboard React yang sama, MCP Streamable HTTP POST /mcp (17 tool),
@@ -19,10 +19,11 @@ export interface Env {
   ATTACHMENTS?: R2Bucket;
   HUB_SOCKET?: DurableObjectNamespace;
   HUB_ADMIN_TOKEN?: string;
+  HUB_DASHBOARD_PIN_HASH?: string;
   HUB_BACKEND?: string;
 }
 
-const VERSION = "0.4.0";
+const VERSION = "0.4.1";
 const BACKEND = "cloudflare-worker-d1";
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_R2 = 25 * 1024 * 1024;
@@ -249,6 +250,7 @@ function capabilities(env: Env): Record<string, unknown> {
     site_zip_max_bytes: r2 ? MAX_SITE_ZIP_R2 : MAX_SITE_ZIP_D1,
     site_total_max_bytes: r2 ? MAX_SITE_TOTAL_R2 : MAX_SITE_TOTAL_D1,
     admin_token_configured: !!env.HUB_ADMIN_TOKEN,
+    dashboard_pin: !!env.HUB_DASHBOARD_PIN_HASH,
   };
 }
 
@@ -1990,6 +1992,281 @@ async function serveSite(env: Env, url: URL): Promise<Response> {
   });
 }
 
+
+// ---------- gerbang PIN dashboard web (v0.4.1) ----------
+// Dashboard React hanya disajikan bila cookie sesi PIN valid. PIN tidak
+// pernah disimpan plaintext: secret HUB_DASHBOARD_PIN_HASH berisi
+// "pbkdf2-sha256$<iterasi>$<salt b64>$<hash b64>". Astr mengganti PIN lewat
+// halaman /pin/buat-hash (hash dihitung di browser, PIN tidak dikirim ke
+// server) lalu menempel hasilnya sebagai secret di dashboard Cloudflare.
+// API /api, MCP /mcp, /ws, /sites, dan /api/health TIDAK digerbang PIN:
+// mereka tetap memakai token admin/agent seperti sebelumnya.
+const PIN_COOKIE = "mah_pin_session";
+const PIN_SESSION_MS = 12 * 60 * 60 * 1000;
+const PIN_MAX_FAILURES = 5;
+
+function b64(bytes: Uint8Array): string {
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+function unb64(s: string): Uint8Array {
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function b64url(bytes: Uint8Array): string {
+  return b64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function pbkdf2(pin: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", hash: "SHA-256", salt: salt as BufferSource, iterations },
+    key, 256,
+  );
+  return new Uint8Array(bits);
+}
+async function verifyPin(env: Env, pin: string): Promise<boolean> {
+  const stored = env.HUB_DASHBOARD_PIN_HASH?.trim();
+  if (!stored || !/^\d{4,12}$/.test(pin)) return false;
+  const parts = stored.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2-sha256") return false;
+  const iterations = Number(parts[1]);
+  if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 600000) return false;
+  try {
+    const derived = await pbkdf2(pin, unb64(parts[2] ?? ""), iterations);
+    return timingSafeEqual(b64(derived), parts[3] ?? "");
+  } catch {
+    return false;
+  }
+}
+async function sessionKey(env: Env): Promise<CryptoKey> {
+  const material = await sha256Hex(
+    `${env.HUB_ADMIN_TOKEN ?? ""}|${env.HUB_DASHBOARD_PIN_HASH ?? ""}`,
+  );
+  return crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(material),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"],
+  );
+}
+async function makeSessionCookie(env: Env): Promise<string> {
+  const exp = Date.now() + PIN_SESSION_MS;
+  const payload = String(exp);
+  const sig = await crypto.subtle.sign(
+    "HMAC", await sessionKey(env), new TextEncoder().encode(payload),
+  );
+  const value = `${payload}.${b64url(new Uint8Array(sig))}`;
+  return `${PIN_COOKIE}=${value}; Path=/; Max-Age=${PIN_SESSION_MS / 1000}; HttpOnly; Secure; SameSite=Lax`;
+}
+async function hasPinSession(req: Request, env: Env): Promise<boolean> {
+  if (!env.HUB_DASHBOARD_PIN_HASH) return false;
+  const cookie = req.headers.get("Cookie") ?? "";
+  const m = new RegExp(`(?:^|;\\s*)${PIN_COOKIE}=([^;]+)`).exec(cookie);
+  if (!m) return false;
+  const [payload, sig] = (m[1] ?? "").split(".");
+  const exp = Number(payload);
+  if (!payload || !sig || !Number.isFinite(exp) || exp < Date.now()) return false;
+  try {
+    const sigBytes = unb64(sig.replace(/-/g, "+").replace(/_/g, "/"));
+    return await crypto.subtle.verify(
+      "HMAC", await sessionKey(env), sigBytes as BufferSource,
+      new TextEncoder().encode(payload),
+    );
+  } catch {
+    return false;
+  }
+}
+function clientIp(req: Request): string {
+  return req.headers.get("CF-Connecting-IP") ??
+    req.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ?? "unknown";
+}
+async function pinLockState(env: Env, ip: string): Promise<{ failures: number; lockedUntil: number }> {
+  const r = await env.DB.prepare(
+    "SELECT failures, locked_until FROM pin_attempts WHERE ip=?1",
+  ).bind(ip).first<Row>().catch(() => null);
+  return {
+    failures: r ? num(r, "failures") : 0,
+    lockedUntil: r ? num(r, "locked_until") : 0,
+  };
+}
+async function recordPinFailure(env: Env, ip: string): Promise<number> {
+  const cur = await pinLockState(env, ip);
+  const failures = cur.failures + 1;
+  let lockedUntil = 0;
+  if (failures >= PIN_MAX_FAILURES) {
+    const over = failures - PIN_MAX_FAILURES;
+    const minutes = Math.min(60, 2 ** over);
+    lockedUntil = Date.now() + minutes * 60 * 1000;
+  }
+  await env.DB.prepare(
+    `INSERT INTO pin_attempts (ip, failures, locked_until, updated_at) VALUES (?1,?2,?3,?4)
+     ON CONFLICT(ip) DO UPDATE SET failures=?2, locked_until=?3, updated_at=?4`,
+  ).bind(ip, failures, lockedUntil, nowStr()).run().catch(() => undefined);
+  await audit(env, "user", "dashboard-pin", "pin_failed", "dashboard", ip,
+    `kegagalan ke-${failures}`).catch(() => undefined);
+  return lockedUntil;
+}
+async function clearPinFailures(env: Env, ip: string): Promise<void> {
+  await env.DB.prepare("DELETE FROM pin_attempts WHERE ip=?1").bind(ip).run()
+    .catch(() => undefined);
+}
+
+const PIN_PAGE_CSS = `
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:flex;align-items:center;
+justify-content:center;padding:20px;background:radial-gradient(900px 500px at 80% -10%,rgba(255,122,24,.25),transparent),#05060f;
+color:#f8fafc;font-family:system-ui,-apple-system,'Segoe UI',sans-serif}
+.card{width:100%;max-width:380px;background:rgba(16,24,39,.72);border:1px solid rgba(255,122,24,.35);
+border-radius:22px;padding:28px 24px;backdrop-filter:blur(14px);box-shadow:0 18px 50px rgba(0,0,0,.5)}
+.logo{width:52px;height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;
+background:linear-gradient(135deg,#ff7a18,#ffb347);font-size:26px;font-weight:900;color:#1a0e02;margin-bottom:14px}
+h1{font-size:20px;margin:0 0 6px}p{color:#94a3b8;font-size:14px;line-height:1.55;margin:0 0 18px}
+label{font-size:13px;color:#cbd5e1;display:block;margin-bottom:6px}
+input{width:100%;padding:14px;border-radius:14px;border:1px solid rgba(148,163,184,.35);
+background:rgba(2,6,23,.7);color:#f8fafc;font-size:22px;letter-spacing:8px;text-align:center;outline:none}
+input:focus{border-color:#ff7a18;box-shadow:0 0 0 3px rgba(255,122,24,.25)}
+button{width:100%;margin-top:14px;padding:14px;border:0;border-radius:14px;cursor:pointer;
+background:linear-gradient(135deg,#ff7a18,#ff9a3d);color:#1a0e02;font-size:16px;font-weight:800}
+button:disabled{opacity:.55;cursor:wait}.err{color:#fda4af;font-size:14px;min-height:20px;margin-top:12px;text-align:center}
+.small{font-size:12px;color:#64748b;margin-top:16px;text-align:center}a{color:#ffb347}
+textarea{width:100%;min-height:84px;padding:12px;border-radius:14px;border:1px solid rgba(148,163,184,.35);
+background:rgba(2,6,23,.7);color:#f8fafc;font-size:12px;word-break:break-all}`;
+
+function pinPage(configured: boolean): Response {
+  const body = configured
+    ? `<form id="f"><label for="pin">PIN dashboard</label>
+       <input id="pin" name="pin" type="password" inputmode="numeric" autocomplete="current-password"
+         pattern="[0-9]{4,12}" maxlength="12" required autofocus placeholder="••••••">
+       <button id="b" type="submit">Buka dashboard</button>
+       <div class="err" id="e" role="alert"></div></form>
+       <script>
+       const f=document.getElementById('f'),e=document.getElementById('e'),b=document.getElementById('b');
+       f.addEventListener('submit',async(ev)=>{ev.preventDefault();b.disabled=true;e.textContent='';
+         try{const r=await fetch('/pin/verify',{method:'POST',headers:{'Content-Type':'application/json'},
+           body:JSON.stringify({pin:document.getElementById('pin').value})});
+           const d=await r.json().catch(()=>({}));
+           if(r.ok){location.replace('/');return;}
+           e.textContent=d.error||'PIN salah.';
+         }catch(_){e.textContent='Tidak bisa menghubungi server.';}
+         b.disabled=false;document.getElementById('pin').select();});
+       </script>`
+    : `<p>PIN dashboard belum dikonfigurasi di server ini. Pemilik server: buat hash PIN di
+       <a href="/pin/buat-hash">/pin/buat-hash</a>, lalu pasang sebagai secret
+       <b>HUB_DASHBOARD_PIN_HASH</b> di dashboard Cloudflare.</p>`;
+  const html = `<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Muse Agent Hub — PIN</title>
+<style>${PIN_PAGE_CSS}</style></head><body><main class="card">
+<div class="logo">M</div><h1>Muse Agent Hub</h1>
+<p>Dashboard ini terkunci. Masukkan PIN untuk melanjutkan.</p>${body}
+<div class="small">Muse Agent Hub v${VERSION} · rumah Cloudflare Worker</div>
+</main></body></html>`;
+  return new Response(html, {
+    status: 401,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+function pinHashToolPage(): Response {
+  const html = `<!doctype html><html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Buat hash PIN — Muse Agent Hub</title>
+<style>${PIN_PAGE_CSS}</style></head><body><main class="card">
+<div class="logo">M</div><h1>Buat hash PIN dashboard</h1>
+<p>Pilih PIN 6–12 digit. Hash dihitung di browser ini saja, PIN tidak dikirim ke server.
+Tempel hasil hash sebagai secret <b>HUB_DASHBOARD_PIN_HASH</b> di dashboard Cloudflare
+(Workers &amp; Pages → muse-agent-hub → Settings → Variables and Secrets), lalu deploy ulang bila diminta.</p>
+<form id="f"><label for="pin">PIN baru</label>
+<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6,12}" maxlength="12" required autofocus placeholder="••••••">
+<label for="pin2" style="margin-top:12px">Ulangi PIN</label>
+<input id="pin2" type="password" inputmode="numeric" pattern="[0-9]{6,12}" maxlength="12" required placeholder="••••••">
+<button id="b" type="submit">Buat hash</button><div class="err" id="e" role="alert"></div></form>
+<label for="out" style="margin-top:14px">Hasil hash (tempel sebagai secret)</label>
+<textarea id="out" readonly placeholder="Hasil hash muncul di sini"></textarea>
+<button id="copy" type="button">Salin hash</button>
+<div class="small">Muse Agent Hub v${VERSION}</div></main>
+<script>
+const $=id=>document.getElementById(id);
+$('f').addEventListener('submit',async(ev)=>{ev.preventDefault();$('e').textContent='';
+  const pin=$('pin').value;
+  if(pin!==$('pin2').value){$('e').textContent='PIN tidak sama.';return;}
+  $('b').disabled=true;
+  try{
+    const salt=crypto.getRandomValues(new Uint8Array(16));
+    const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+    const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:100000},key,256);
+    const b64=a=>btoa(String.fromCharCode(...a));
+    $('out').value='pbkdf2-sha256$100000$'+b64(salt)+'$'+b64(new Uint8Array(bits));
+  }catch(_){$('e').textContent='Browser tidak mendukung WebCrypto.';}
+  $('b').disabled=false;});
+$('copy').addEventListener('click',async()=>{if($('out').value){await navigator.clipboard.writeText($('out').value);$('copy').textContent='Tersalin';}});
+</script></body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+async function handlePin(req: Request, env: Env, url: URL): Promise<Response> {
+  if (url.pathname === "/pin/buat-hash" && req.method === "GET") return pinHashToolPage();
+  if (url.pathname === "/pin/logout" && req.method === "POST") {
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Set-Cookie": `${PIN_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
+      },
+    });
+  }
+  if (url.pathname === "/pin/verify" && req.method === "POST") {
+    if (!env.HUB_DASHBOARD_PIN_HASH) {
+      return errJson(503, "PIN dashboard belum dikonfigurasi di server.");
+    }
+    const ip = clientIp(req);
+    const state = await pinLockState(env, ip);
+    if (state.lockedUntil > Date.now()) {
+      const menit = Math.max(1, Math.ceil((state.lockedUntil - Date.now()) / 60000));
+      return errJson(429, `Terlalu banyak PIN salah. Coba lagi dalam ${menit} menit.`);
+    }
+    let pin = "";
+    try {
+      const body = (await req.json()) as { pin?: unknown };
+      pin = typeof body.pin === "string" ? body.pin : "";
+    } catch { /* body tidak valid = PIN salah */ }
+    if (await verifyPin(env, pin)) {
+      await clearPinFailures(env, ip);
+      await audit(env, "user", "dashboard-pin", "pin_ok", "dashboard", ip).catch(() => undefined);
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+          "Set-Cookie": await makeSessionCookie(env),
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+    const lockedUntil = await recordPinFailure(env, ip);
+    if (lockedUntil > Date.now()) {
+      const menit = Math.max(1, Math.ceil((lockedUntil - Date.now()) / 60000));
+      return errJson(429, `PIN salah. Terkunci, coba lagi dalam ${menit} menit.`);
+    }
+    return errJson(401, "PIN salah.");
+  }
+  return pinPage(Boolean(env.HUB_DASHBOARD_PIN_HASH));
+}
+
 // ---------- entry ----------
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -2023,6 +2300,17 @@ export default {
       if (url.pathname === "/sites" || url.pathname.startsWith("/sites/")) {
         if (req.method !== "GET") return errJson(405, "method not allowed");
         return await serveSite(env, url);
+      }
+      if (url.pathname === "/pin" || url.pathname.startsWith("/pin/")) {
+        return await handlePin(req, env, url);
+      }
+      // Gerbang PIN: bundle dashboard hanya untuk sesi PIN valid.
+      if (!(await hasPinSession(req, env))) {
+        const accept = req.headers.get("Accept") ?? "";
+        if (req.method === "GET" && accept.includes("text/html")) {
+          return pinPage(Boolean(env.HUB_DASHBOARD_PIN_HASH));
+        }
+        return errJson(401, "dashboard terkunci PIN");
       }
       if (env.ASSETS) return await env.ASSETS.fetch(req);
       return errJson(404, "frontend tidak disajikan instance ini; API tersedia di /api");

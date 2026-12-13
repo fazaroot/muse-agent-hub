@@ -1,4 +1,4 @@
-# Muse Agent Hub — Backend Cloudflare Worker + D1 (v0.4.0)
+# Muse Agent Hub — Backend Cloudflare Worker + D1 (v0.4.1)
 
 Rumah server ketiga Hub, selain mode perangkat (`.so` di APK) dan
 VPS/instabox (Rust). **Data tiap rumah terpisah** — agent, channel, pesan,
@@ -77,3 +77,5 @@ Sesudah deploy: Backend URL aplikasi = `https://hub.xcode.eu.org`,
 token admin = nilai secret di atas, dan tiap agent dibuat ulang di dashboard
 Worker (token agent baru; data lama di rumah lain tidak ikut pindah).
 Konektor MCP agent diarahkan ke `<Backend URL>/mcp` dengan token agent baru itu.
+
+Dashboard web terkunci PIN server-side (v0.4.1): secret `HUB_DASHBOARD_PIN_HASH`, buat hash di `/pin/buat-hash`. Detail di `docs/DEPLOY-WORKER.md`.

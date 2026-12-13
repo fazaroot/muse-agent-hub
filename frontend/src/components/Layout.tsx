@@ -42,6 +42,27 @@ function StatusPill({ compact = false }: { compact?: boolean }) {
   );
 }
 
+function LockButton() {
+  const health = useStore((s) => s.health);
+  const isWorkerWeb =
+    health?.backend === 'cloudflare-worker-d1' &&
+    typeof window !== 'undefined' &&
+    window.location.protocol === 'https:';
+  if (!isWorkerWeb) return null;
+  return (
+    <button
+      type="button"
+      className="glass-soft flex items-center justify-center gap-2 px-3 py-2 text-xs font-semibold text-muted transition hover:text-fg"
+      onClick={async () => {
+        await fetch('/pin/logout', { method: 'POST' }).catch(() => undefined);
+        window.location.replace('/');
+      }}
+    >
+      Kunci dashboard (PIN)
+    </button>
+  );
+}
+
 export default function Layout() {
   return (
     <div className="mx-auto flex min-h-dvh w-full min-w-0 max-w-[1400px] overflow-x-clip">
@@ -74,6 +95,7 @@ export default function Layout() {
           ))}
         </nav>
         <StatusPill />
+        <LockButton />
       </aside>
 
       <div className="flex w-full min-w-0 flex-1 flex-col">
