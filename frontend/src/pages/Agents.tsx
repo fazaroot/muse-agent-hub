@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import { copyText, formatBytes, formatTime, isOnline } from '../lib/format';
 import { paginate } from '../lib/pagination';
+import { homeTitle, normalizeCapabilities } from '../lib/serverHome';
 import type { Agent, LogEntry, McpConnection } from '../lib/types';
 import { useStore } from '../store/useStore';
 import { Avatar, Badge, Btn, Empty, ErrorBox, Field, Loading, Modal, PageTitle, Pagination } from '../components/ui';
@@ -22,6 +23,11 @@ export default function Agents() {
   const agents = useStore((s) => s.agents);
   const setAgents = useStore((s) => s.setAgents);
   const tick = useStore((s) => s.tickAgents);
+  const health = useStore((s) => s.health);
+  const backendMode = useStore((s) => s.backendMode);
+  // Upload avatar hanya dimatikan bila backend melaporkan tidak mendukung.
+  const avatarUploadSupported =
+    normalizeCapabilities(health).avatarUpload !== false;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -357,6 +363,12 @@ export default function Agents() {
                         <Btn
                           variant="soft"
                           className="px-3 py-1.5 text-xs"
+                          disabled={!avatarUploadSupported}
+                          title={
+                            avatarUploadSupported
+                              ? undefined
+                              : 'Upload avatar tidak didukung backend rumah server ini'
+                          }
                           onClick={() => avatarInputRef.current?.click()}
                         >
                           Upload gambar
@@ -382,7 +394,12 @@ export default function Agents() {
                         className="hidden"
                         onChange={(e) => pickAvatarFile(e.target.files?.[0] ?? null)}
                       />
-                      {avatarFile ? (
+                      {!avatarUploadSupported ? (
+                        <p className="text-xs leading-relaxed text-warn">
+                          Upload avatar tidak didukung backend rumah {homeTitle(backendMode)}{' '}
+                          ini (capabilities.avatar_upload = false). Pakai URL https di bawah.
+                        </p>
+                      ) : avatarFile ? (
                         <p className="truncate text-xs text-muted">
                           Terpilih: {avatarFile.name} ({formatBytes(avatarFile.size)}) — diunggah
                           saat disimpan.

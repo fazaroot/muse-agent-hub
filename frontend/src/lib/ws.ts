@@ -1,17 +1,54 @@
 import { cleanBackendUrl, useStore } from '../store/useStore';
+import { normalizeCapabilities } from './serverHome';
 import type { Message } from './types';
 
 /**
- * WebSocket ke {backend}/ws?token=<adminToken>.
- * Format event backend belum dikunci selain pesan baru, jadi parsing dibuat
+ * Realtime ke backend aktif, mengikuti kapabilitas /api/health:
+ * - websocket (Rust perangkat/VPS, atau backend yang melaporkannya):
+ *   WebSocket ke {backend}/ws?token=<adminToken>.
+ * - polling / tanpa realtime (mis. Cloudflare Worker): TIDAK membuka
+ *   WebSocket yang pasti gagal; sebagai gantinya tick dinaikkan
+ *   berkala agar halaman memuat ulang data, dan status UI jujur
+ *   berlabel "polling".
+ *
+ * Format event WS belum dikunci selain pesan baru, jadi parsing dibuat
  * defensif: cari objek pesan (punya channel_id + content) di berbagai
  * bungkus {type,payload} / {type,data} / {type,message} / pesan polos.
  * Event lain menaikkan tick agar halaman terkait memuat ulang.
  */
 let socket: WebSocket | null = null;
 let retryTimer: number | undefined;
+let pollTimer: number | undefined;
 let backoffMs = 1000;
 let stopped = true;
+
+const POLL_INTERVAL_MS = 6000;
+
+/**
+ * Mode realtime untuk koneksi aktif saat ini. Health belum ada:
+ * rumah Worker diasumsikan polling (aman — tidak menembak WS ke
+ * Worker), rumah Rust diasumsikan WebSocket seperti v0.3.x.
+ */
+export function realtimeMode(): 'websocket' | 'polling' {
+  const { backendMode, health } = useStore.getState();
+  const realtime = normalizeCapabilities(health).realtime;
+  if (realtime === 'websocket') return 'websocket';
+  if (realtime === 'polling' || realtime === 'none') return 'polling';
+  return backendMode === 'worker' ? 'polling' : 'websocket';
+}
+
+function startPolling() {
+  window.clearInterval(pollTimer);
+  useStore.getState().setWsStatus('polling');
+  pollTimer = window.setInterval(() => {
+    if (stopped) return;
+    const store = useStore.getState();
+    store.bump('channels');
+    store.bump('dashboard');
+    store.bump('tasks');
+    store.bump('agents');
+  }, POLL_INTERVAL_MS);
+}
 
 function wsUrl(): string {
   const { backendUrl, adminToken } = useStore.getState();
@@ -112,15 +149,20 @@ function connect() {
   };
 }
 
-/** Mulai (atau restart) koneksi WS mengikuti settings saat ini. */
+/** Mulai (atau restart) realtime mengikuti rumah + kapabilitas saat ini. */
 export function startWs() {
   stopped = false;
   backoffMs = 1000;
   window.clearTimeout(retryTimer);
+  window.clearInterval(pollTimer);
   if (socket) {
     socket.onclose = null;
     socket.close();
     socket = null;
+  }
+  if (realtimeMode() === 'polling') {
+    startPolling();
+    return;
   }
   connect();
 }
@@ -128,6 +170,7 @@ export function startWs() {
 export function stopWs() {
   stopped = true;
   window.clearTimeout(retryTimer);
+  window.clearInterval(pollTimer);
   if (socket) {
     socket.onclose = null;
     socket.close();

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { copyText, formatTime, isOnline } from '../lib/format';
 import { paginate } from '../lib/pagination';
+import { homeTitle, normalizeCapabilities } from '../lib/serverHome';
 import type { McpConnection } from '../lib/types';
 import { cleanBackendUrl, useStore } from '../store/useStore';
 import { Avatar, Badge, Btn, Empty, ErrorBox, Loading, PageTitle, Pagination } from '../components/ui';
@@ -11,6 +12,9 @@ const PER_PAGE = 4;
 
 export default function Mcp() {
   const backendUrl = useStore((s) => s.backendUrl);
+  const backendMode = useStore((s) => s.backendMode);
+  const health = useStore((s) => s.health);
+  const mcpSupported = normalizeCapabilities(health).mcp !== false;
   const agents = useStore((s) => s.agents);
   const setAgents = useStore((s) => s.setAgents);
   const [connections, setConnections] = useState<McpConnection[]>([]);
@@ -68,13 +72,21 @@ export default function Mcp() {
     <div>
       <PageTitle
         title="Koneksi MCP"
-        subtitle="Status agent yang terhubung lewat Model Context Protocol"
+        subtitle={`Status agent yang terhubung lewat Model Context Protocol — rumah aktif: ${homeTitle(backendMode)}`}
         action={
           <Btn variant="ghost" onClick={() => void load()}>
             Muat ulang
           </Btn>
         }
       />
+
+      {!mcpSupported && (
+        <div className="mb-5 rounded-2xl border border-warn/40 bg-warn/10 p-4 text-sm leading-relaxed text-warn">
+          Backend rumah {homeTitle(backendMode)} ini melaporkan endpoint MCP tidak
+          didukung (capabilities.mcp = false dari /api/health). Agent tidak bisa bergabung
+          lewat MCP ke rumah ini.
+        </div>
+      )}
 
       {loading ? (
         <Loading label="Memuat koneksi MCP…" />

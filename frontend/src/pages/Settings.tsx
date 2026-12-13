@@ -1,10 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, testConnection, type ConnectionTestResult } from '../lib/api';
 import { HubBackend, isNative, type HubBackendStatus } from '../lib/hubBackend';
 import { restartLocalBackend, startLocalBackend, stopLocalBackend } from '../lib/localBackend';
-import type { ServerSettings } from '../lib/types';
+import {
+  APP_VERSION,
+  SERVER_HOMES,
+  VPS_PRESET_URL,
+  WORKER_PLACEHOLDER_URL,
+  backendKindLabel,
+  backendMatchesHome,
+  capabilityRows,
+  cleanServerUrl,
+  detectBackendKind,
+  homeTitle,
+  type ServerHome,
+} from '../lib/serverHome';
+import type { Health, ServerSettings } from '../lib/types';
 import { startWs } from '../lib/ws';
-import { DEFAULT_BACKEND, useStore, type BackendMode } from '../store/useStore';
+import { DEFAULT_BACKEND, useStore } from '../store/useStore';
 import { Badge, Btn, ErrorBox, Field, Loading, PageTitle } from '../components/ui';
 
 function errMsg(e: unknown): string {
@@ -182,13 +195,11 @@ function LocalServerCard() {
       update(1, { state: 'running', detail: `GET ${base}/api/health` });
       try {
         const res = await fetch(`${base}/api/health`);
-        const data = (await res.json().catch(() => null)) as
-          | { status?: string; version?: string }
-          | null;
+        const data = (await res.json().catch(() => null)) as Health | null;
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         update(1, {
           state: 'ok',
-          detail: `Server menjawab ${data?.status ?? 'online'}${data?.version ? ` versi ${data.version}` : ''} (HTTP ${res.status})`,
+          detail: `Server menjawab ${data?.status ?? 'online'}${data?.version ? ` versi ${data.version}` : ''} · ${backendKindLabel(detectBackendKind(data, 'ondevice'))} (HTTP ${res.status})`,
         });
       } catch (e) {
         update(1, { state: 'fail', detail: errMsg(e) });
@@ -222,9 +233,10 @@ function LocalServerCard() {
       <section className="glass min-w-0 mt-5 space-y-4 p-5">
         <h2 className="font-bold text-fg">Server Lokal</h2>
         <p className="text-sm leading-relaxed text-muted">
-          Mode <b className="text-fg">Di perangkat ini</b> hanya tersedia di APK Android Muse
+          Rumah <b className="text-fg">Perangkat ini</b> hanya tersedia di APK Android Muse
           Agent Hub, karena backend dijalankan oleh plugin native di dalam aplikasi. Di web,
-          gunakan mode <b className="text-fg">Remote server</b> di bawah — kontrol server lokal
+          gunakan rumah <b className="text-fg">VPS / Server</b> atau{' '}
+          <b className="text-fg">Cloudflare Worker</b> di bawah — kontrol server lokal
           dinonaktifkan di sini karena tidak ada server lokal yang bisa dikendalikan dari browser.
         </p>
         <div className="flex flex-wrap gap-3">
@@ -283,8 +295,8 @@ function LocalServerCard() {
       )}
       {backendMode !== 'ondevice' && (
         <p className="text-sm text-muted">
-          Mode aktif saat ini Remote server — menyalakan/mematikan server lokal di sini tidak
-          mengubah koneksi aplikasi sampai kamu memilih mode “Di perangkat ini” di atas.
+          Rumah aktif saat ini bukan Perangkat ini — menyalakan/mematikan server lokal di sini
+          tidak mengubah koneksi aplikasi sampai kamu memilih rumah “Perangkat ini” di atas.
         </p>
       )}
 
@@ -412,23 +424,171 @@ function LocalServerCard() {
   );
 }
 
+
+/** Hasil tes koneksi nyata per rumah server. */
+interface HomeTest {
+  state: 'idle' | 'testing' | 'ok' | 'warn' | 'fail';
+  msg: string;
+  health?: Health;
+  authOk?: boolean | null;
+  latencyMs?: number;
+}
+
+const IDLE_TEST: HomeTest = { state: 'idle', msg: '' };
+
+function TestResultView({ home, test }: { home: ServerHome; test: HomeTest }) {
+  if (test.state === 'idle') return null;
+  if (test.state === 'testing') {
+    return <p className="text-sm text-muted">Menguji koneksi… {test.msg}</p>;
+  }
+  const rows = capabilityRows(test.health);
+  const tone =
+    test.state === 'ok'
+      ? 'border-ok/35 bg-ok/10 text-ok'
+      : test.state === 'warn'
+        ? 'border-warn/40 bg-warn/10 text-warn'
+        : 'border-err/40 bg-err/10 text-err';
+  return (
+    <div className={`min-w-0 rounded-xl border p-3 text-sm leading-relaxed ${tone}`}>
+      <p className="break-all">{test.msg}</p>
+      {test.health && (
+        <p className="mt-1 text-fg">
+          Backend terdeteksi:{' '}
+          <b>{backendKindLabel(detectBackendKind(test.health, home))}</b>
+          {test.health.version ? ` · versi ${test.health.version}` : ' · versi tidak dilaporkan'}
+          {typeof test.latencyMs === 'number' ? ` · ${test.latencyMs} ms` : ''}
+          {test.authOk === true
+            ? ' · admin token diterima'
+            : test.authOk === false
+              ? ' · admin token DITOLAK'
+              : ' · admin token belum diisi'}
+        </p>
+      )}
+      {rows.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {rows.map((r) => (
+            <Badge key={r.key} tone={r.ok ? 'ok' : 'warn'}>
+              {r.label}: {r.valueText}
+            </Badge>
+          ))}
+        </div>
+      )}
+      {test.health && rows.length === 0 && (
+        <p className="mt-1 text-xs text-muted">
+          Backend ini tidak melaporkan capabilities di /api/health; fitur lampiran/deploy/
+          realtime diasumsikan seperti backend Rust biasa.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function HomeConnectionCard({
+  home,
+  title,
+  url,
+  token,
+  urlHint,
+  urlPlaceholder,
+  active,
+  test,
+  onUrlChange,
+  onTokenChange,
+  onSaveAndTest,
+}: {
+  home: 'vps' | 'worker';
+  title: string;
+  url: string;
+  token: string;
+  urlHint: string;
+  urlPlaceholder: string;
+  active: boolean;
+  test: HomeTest;
+  onUrlChange: (v: string) => void;
+  onTokenChange: (v: string) => void;
+  onSaveAndTest: () => void;
+}) {
+  const [showToken, setShowToken] = useState(false);
+  return (
+    <section className="glass min-w-0 mt-5 space-y-4 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold text-fg">Koneksi {title}</h2>
+        {active && <Badge tone="neon">Rumah aktif</Badge>}
+      </div>
+      <Field label="URL backend" hint={urlHint}>
+        <input
+          className="input"
+          value={url}
+          onChange={(e) => onUrlChange(e.target.value)}
+          placeholder={urlPlaceholder}
+          inputMode="url"
+          autoCapitalize="none"
+          autoCorrect="off"
+        />
+      </Field>
+      <Field label={`Admin token ${title}`}>
+        <div className="flex gap-2">
+          <input
+            className="input"
+            type={showToken ? 'text' : 'password'}
+            value={token}
+            onChange={(e) => onTokenChange(e.target.value)}
+            placeholder={`Token admin rumah ${title}`}
+            autoCapitalize="none"
+            autoCorrect="off"
+          />
+          <Btn variant="ghost" type="button" onClick={() => setShowToken((v) => !v)}>
+            {showToken ? 'Sembunyi' : 'Lihat'}
+          </Btn>
+        </div>
+      </Field>
+      <p className="text-xs leading-relaxed text-muted">
+        Token rumah ini disimpan terpisah dari rumah lain, hanya di penyimpanan lokal
+        perangkat ini (localStorage), dan dikirim sebagai header Bearer ke URL di atas.
+        Token server lokal (Perangkat ini) tidak pernah ditulis ke localStorage. Jangan
+        bagikan token ini, dan pakai HTTPS bila backend diakses lewat internet.
+        {home === 'worker' &&
+          ' Fitur lampiran/deploy/realtime rumah Worker mengikuti capabilities yang dilaporkan /api/health Worker kamu.'}
+      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <Btn onClick={onSaveAndTest} disabled={test.state === 'testing'}>
+          {test.state === 'testing'
+            ? 'Menguji koneksi…'
+            : active
+              ? 'Simpan & tes koneksi'
+              : `Simpan, jadikan aktif & tes koneksi`}
+        </Btn>
+      </div>
+      <TestResultView home={home} test={test} />
+    </section>
+  );
+}
+
 export default function Settings() {
   const native = isNative();
   const backendMode = useStore((s) => s.backendMode);
   const setBackendMode = useStore((s) => s.setBackendMode);
-  const remoteBackendUrl = useStore((s) => s.remoteBackendUrl);
-  const remoteAdminToken = useStore((s) => s.remoteAdminToken);
+  const setHomeConnection = useStore((s) => s.setHomeConnection);
+  const vpsBackendUrl = useStore((s) => s.vpsBackendUrl);
+  const vpsAdminToken = useStore((s) => s.vpsAdminToken);
+  const workerBackendUrl = useStore((s) => s.workerBackendUrl);
+  const workerAdminToken = useStore((s) => s.workerAdminToken);
   const adminToken = useStore((s) => s.adminToken);
+  const backendUrl = useStore((s) => s.backendUrl);
   const localState = useStore((s) => s.localState);
-  const setSettings = useStore((s) => s.setSettings);
   const setHealth = useStore((s) => s.setHealth);
 
-  const [url, setUrl] = useState(remoteBackendUrl);
-  const [token, setToken] = useState(remoteAdminToken);
-  const [showToken, setShowToken] = useState(false);
-  const [testState, setTestState] = useState<'idle' | 'testing' | 'ok' | 'fail'>('idle');
-  const [testMsg, setTestMsg] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [vpsUrl, setVpsUrl] = useState(vpsBackendUrl);
+  const [vpsToken, setVpsToken] = useState(vpsAdminToken);
+  const [workerUrl, setWorkerUrl] = useState(workerBackendUrl);
+  const [workerToken, setWorkerToken] = useState(workerAdminToken);
+  const [tests, setTests] = useState<Record<ServerHome, HomeTest>>({
+    ondevice: IDLE_TEST,
+    vps: IDLE_TEST,
+    worker: IDLE_TEST,
+  });
+  const pendingOnDeviceTest = useRef(false);
+  const initialTestDone = useRef(false);
 
   const [server, setServer] = useState<ServerSettings | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -449,38 +609,141 @@ export default function Settings() {
   }, []);
 
   // Muat ulang pengaturan server setiap koneksi aktif berubah
-  // (ganti mode, bootstrap lokal selesai, token remote diganti).
+  // (ganti rumah, bootstrap lokal selesai, token diganti).
   useEffect(() => {
     setServer(null);
     void loadServer();
-  }, [loadServer, backendMode, localState, adminToken]);
+  }, [loadServer, backendMode, localState, adminToken, backendUrl]);
 
-  async function saveAndTest() {
-    const cleanUrl = url.trim().replace(/\/+$/, '') || DEFAULT_BACKEND;
-    setUrl(cleanUrl);
-    setSettings(cleanUrl, token.trim());
-    // Tes form remote berarti memakai koneksi remote: beralih mode dulu
-    // agar api.ts menguji alamat yang baru disimpan, bukan server lokal.
-    if (useStore.getState().backendMode !== 'remote') setBackendMode('remote');
-    setSaved(true);
-    setTestState('testing');
-    setTestMsg('');
-    try {
-      const health = await api.health();
-      setHealth(health, null);
-      await api.authCheck();
-      setTestState('ok');
-      setTestMsg(
-        `Terhubung. Server ${health.status ?? 'online'}${health.version ? ` versi ${health.version}` : ''}, admin token diterima.`,
-      );
-      startWs();
-      void loadServer();
-    } catch (e) {
-      const msg = errMsg(e) || 'Koneksi gagal';
-      setHealth(null, msg);
-      setTestState('fail');
-      setTestMsg(msg);
+  const setTest = useCallback((home: ServerHome, test: HomeTest) => {
+    setTests((prev) => ({ ...prev, [home]: test }));
+  }, []);
+
+  /** Tes nyata /api/health (+ auth) ke alamat rumah tujuan. */
+  const runTest = useCallback(
+    async (home: ServerHome, url: string, token: string) => {
+      setTest(home, { state: 'testing', msg: `GET ${url}/api/health` });
+      try {
+        const result: ConnectionTestResult = await testConnection(url, token);
+        const isActive = useStore.getState().backendMode === home;
+        if (isActive) setHealth(result.health, null);
+        const kind = backendKindLabel(detectBackendKind(result.health, home));
+        const mismatch = backendMatchesHome(result.health, home) === false;
+        if (result.authOk === false) {
+          setTest(home, {
+            state: 'fail',
+            msg: `Server ${kind} di ${url} menjawab, tetapi admin token rumah ${homeTitle(home)} ditolak. Periksa token-nya — data belum bisa dimuat dengan token ini.`,
+            health: result.health,
+            authOk: result.authOk,
+            latencyMs: result.latencyMs,
+          });
+          return;
+        }
+        setTest(home, {
+          state: mismatch ? 'warn' : 'ok',
+          msg: mismatch
+            ? `Terhubung ke ${url}, tetapi yang menjawab adalah backend ${kind} — tidak cocok dengan rumah ${homeTitle(home)} yang dipilih. Periksa lagi URL-nya; aplikasi tetap memakai alamat ini apa adanya.`
+            : `Terhubung ke rumah ${homeTitle(home)} di ${url}.`,
+          health: result.health,
+          authOk: result.authOk,
+          latencyMs: result.latencyMs,
+        });
+        if (isActive && result.authOk) {
+          startWs();
+          void loadServer();
+        }
+      } catch (e) {
+        const msg = errMsg(e) || 'Koneksi gagal';
+        if (useStore.getState().backendMode === home) setHealth(null, msg);
+        setTest(home, { state: 'fail', msg });
+      }
+    },
+    [loadServer, setHealth, setTest],
+  );
+
+  /** Tes rumah ondevice menunggu server lokal benar-benar siap. */
+  const testOnDevice = useCallback(() => {
+    const s = useStore.getState();
+    if (s.localState === 'ready' && s.onDeviceAdminToken) {
+      pendingOnDeviceTest.current = false;
+      void runTest('ondevice', s.onDeviceBackendUrl, s.onDeviceAdminToken);
+    } else if (s.localState === 'error' || s.localState === 'stopped') {
+      pendingOnDeviceTest.current = false;
+      setTest('ondevice', {
+        state: 'fail',
+        msg:
+          s.localError ||
+          'Server lokal tidak berjalan. Nyalakan dari kartu Server Lokal di bawah.',
+      });
+    } else {
+      pendingOnDeviceTest.current = true;
+      setTest('ondevice', {
+        state: 'testing',
+        msg: 'menyalakan server lokal di perangkat ini…',
+      });
     }
+  }, [runTest, setTest]);
+
+  useEffect(() => {
+    if (pendingOnDeviceTest.current && backendMode === 'ondevice') {
+      testOnDevice();
+    }
+  }, [backendMode, localState, testOnDevice]);
+
+  // Saat halaman dibuka, tes rumah aktif sekali agar statusnya nyata,
+  // bukan sisa tampilan lama.
+  useEffect(() => {
+    if (initialTestDone.current) return;
+    initialTestDone.current = true;
+    const s = useStore.getState();
+    if (s.backendMode === 'ondevice') {
+      if (isNative()) testOnDevice();
+    } else if (s.backendUrl) {
+      void runTest(s.backendMode, s.backendUrl, s.adminToken);
+    }
+  }, [runTest, testOnDevice]);
+
+  function chooseHome(home: ServerHome) {
+    if (home === 'ondevice' && !native) return;
+    setBackendMode(home);
+    // Tes koneksi nyata setiap memilih rumah (termasuk memilih ulang
+    // rumah aktif = tes ulang).
+    if (home === 'ondevice') {
+      testOnDevice();
+      return;
+    }
+    const s = useStore.getState();
+    const url = home === 'vps' ? s.vpsBackendUrl : s.workerBackendUrl;
+    const token = home === 'vps' ? s.vpsAdminToken : s.workerAdminToken;
+    if (!url) {
+      setTest(home, {
+        state: 'fail',
+        msg: `URL rumah ${homeTitle(home)} belum diisi. Isi form Koneksi ${homeTitle(home)} di bawah lalu Simpan & tes koneksi.`,
+      });
+      setHealth(null, `URL rumah ${homeTitle(home)} belum diisi.`);
+      return;
+    }
+    void runTest(home, url, token);
+  }
+
+  function saveAndTest(home: 'vps' | 'worker') {
+    const rawUrl = home === 'vps' ? vpsUrl : workerUrl;
+    const token = (home === 'vps' ? vpsToken : workerToken).trim();
+    const cleaned = cleanServerUrl(rawUrl);
+    if (!cleaned.ok) {
+      setTest(home, { state: 'fail', msg: cleaned.error ?? 'URL tidak valid.' });
+      return;
+    }
+    if (home === 'vps') {
+      setVpsUrl(cleaned.url);
+      setVpsToken(token);
+    } else {
+      setWorkerUrl(cleaned.url);
+      setWorkerToken(token);
+    }
+    setHomeConnection(home, cleaned.url, token);
+    setBackendMode(home);
+    void runTest(home, cleaned.url, token);
   }
 
   async function saveServer() {
@@ -500,132 +763,146 @@ export default function Settings() {
     }
   }
 
-  const modeOptions: { value: BackendMode; title: string; hint: string; disabled: boolean }[] = [
-    {
-      value: 'ondevice',
-      title: 'Di perangkat ini',
-      hint: native
-        ? 'Backend berjalan di dalam aplikasi (http://127.0.0.1:8787), menyala otomatis tanpa setup manual.'
-        : 'Hanya tersedia di APK Android — tidak bisa dipilih di web.',
-      disabled: !native,
-    },
-    {
-      value: 'remote',
-      title: 'Remote server',
-      hint: 'Backend berjalan terpisah di VPS/PC/Termux; isi Backend URL dan admin token di bawah.',
-      disabled: false,
-    },
-  ];
+  const homeAddress: Record<ServerHome, string> = {
+    ondevice: DEFAULT_BACKEND,
+    vps: vpsBackendUrl || '(URL belum diisi)',
+    worker: workerBackendUrl || '(URL belum diisi)',
+  };
 
   return (
     <div className="mx-auto max-w-2xl">
-      <PageTitle title="Pengaturan" subtitle="Mode backend dan koneksi Muse Agent Hub" />
+      <PageTitle
+        title="Pengaturan"
+        subtitle={`Rumah server & koneksi Muse Agent Hub · aplikasi v${APP_VERSION}`}
+      />
 
       <section className="glass min-w-0 space-y-4 p-5">
-        <h2 className="font-bold text-fg">Mode Backend</h2>
-        <div className="grid w-full min-w-0 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Mode Backend">
-          {modeOptions.map((opt) => {
-            const active = backendMode === opt.value;
+        <h2 className="font-bold text-fg">Rumah Server</h2>
+        <p className="text-sm leading-relaxed text-muted">
+          Pilih satu rumah aktif. Memilih rumah langsung menguji koneksinya
+          (/api/health) dan menampilkan versi serta jenis backend yang menjawab.
+        </p>
+        <div
+          className="grid w-full min-w-0 gap-3 sm:grid-cols-3"
+          role="radiogroup"
+          aria-label="Rumah Server"
+        >
+          {SERVER_HOMES.map((opt) => {
+            const active = backendMode === opt.id;
+            const disabled = opt.id === 'ondevice' && !native;
+            const test = tests[opt.id];
             return (
               <button
-                key={opt.value}
+                key={opt.id}
                 type="button"
                 role="radio"
                 aria-checked={active}
-                disabled={opt.disabled}
-                onClick={() => setBackendMode(opt.value)}
-                className={`rounded-2xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                disabled={disabled}
+                onClick={() => chooseHome(opt.id)}
+                className={`min-w-0 rounded-2xl border p-4 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   active
                     ? 'border-neon2/60 bg-neon/15 shadow-neon'
                     : 'border-white/10 bg-white/5 hover:bg-neon/10'
                 }`}
               >
-                <span className="flex items-center justify-between gap-2">
+                <span className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-semibold text-fg">{opt.title}</span>
                   {active && <Badge tone="neon">Aktif</Badge>}
                 </span>
-                <span className="mt-1 block text-sm leading-relaxed text-muted">{opt.hint}</span>
+                <span className="mt-1 block text-sm leading-relaxed text-muted">
+                  {disabled
+                    ? 'Hanya tersedia di APK Android — tidak bisa dipilih di web.'
+                    : opt.hint}
+                </span>
+                <span className="mt-2 block break-all text-xs text-neon3">
+                  {homeAddress[opt.id]}
+                </span>
+                <span className="mt-2 block">
+                  {test.state === 'testing' ? (
+                    <Badge tone="info">Menguji koneksi…</Badge>
+                  ) : test.state === 'ok' ? (
+                    <Badge tone="ok">
+                      Terhubung{test.health?.version ? ` · v${test.health.version}` : ''}
+                    </Badge>
+                  ) : test.state === 'warn' ? (
+                    <Badge tone="warn">Terhubung, jenis backend tidak cocok</Badge>
+                  ) : test.state === 'fail' ? (
+                    <Badge tone="err">Tidak terjangkau / gagal</Badge>
+                  ) : (
+                    <Badge tone="muted">Belum dites</Badge>
+                  )}
+                </span>
               </button>
             );
           })}
         </div>
+
+        <div className="rounded-xl border border-warn/35 bg-warn/10 p-3 text-sm leading-relaxed text-warn">
+          <b>Data tiap rumah terpisah.</b> Agent, channel, pesan, dan tugas di Perangkat ini,
+          VPS, dan Cloudflare Worker adalah data yang berbeda — pindah rumah berarti pindah
+          data. Tidak ada sinkronisasi atau percabangan otomatis antar rumah, dan memilih
+          rumah lain tidak menghapus data rumah sebelumnya.
+        </div>
+
         {backendMode === 'ondevice' && (
-          <p className="text-sm text-muted">
-            Status server lokal: {localState === 'ready'
-              ? 'berjalan dan terhubung.'
-              : localState === 'starting'
-                ? 'sedang dinyalakan…'
-                : localState === 'stopped'
-                  ? 'berhenti — nyalakan dari kartu Server Lokal di bawah.'
-                  : localState === 'error'
-                    ? 'gagal dinyalakan — lihat error di kartu Server Lokal di bawah.'
-                    : 'menunggu dinyalakan…'}
-          </p>
+          <>
+            <p className="text-sm text-muted">
+              Status server lokal: {localState === 'ready'
+                ? 'berjalan dan terhubung.'
+                : localState === 'starting'
+                  ? 'sedang dinyalakan…'
+                  : localState === 'stopped'
+                    ? 'berhenti — nyalakan dari kartu Server Lokal di bawah.'
+                    : localState === 'error'
+                      ? 'gagal dinyalakan — lihat error di kartu Server Lokal di bawah.'
+                      : 'menunggu dinyalakan…'}
+            </p>
+            <TestResultView home="ondevice" test={tests.ondevice} />
+          </>
         )}
       </section>
 
       <LocalServerCard />
 
-      <section className="glass min-w-0 mt-5 space-y-4 p-5">
-        <h2 className="font-bold text-fg">Koneksi remote</h2>
-        <p className="text-sm text-muted">
-          Untuk mode Remote server: masukkan alamat backend dan admin token dari konfigurasi
-          server kamu (VPS/PC/Termux).
-          {backendMode === 'ondevice' &&
-            ' Menyimpan & mengetes form ini akan beralih ke mode Remote server.'}
-        </p>
-        <Field label="Backend URL" hint={`Contoh: ${DEFAULT_BACKEND} atau https://hub.domainkamu.com — tanpa /api di akhir.`}>
-          <input
-            className="input"
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            placeholder={DEFAULT_BACKEND}
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-          />
-        </Field>
-        <Field label="Admin token">
-          <div className="flex gap-2">
-            <input
-              className="input"
-              type={showToken ? 'text' : 'password'}
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              placeholder="Token admin dari server"
-              autoCapitalize="none"
-              autoCorrect="off"
-            />
-            <Btn variant="ghost" type="button" onClick={() => setShowToken((v) => !v)}>
-              {showToken ? 'Sembunyi' : 'Lihat'}
-            </Btn>
-          </div>
-        </Field>
+      <HomeConnectionCard
+        home="vps"
+        title="VPS / Server"
+        url={vpsUrl}
+        token={vpsToken}
+        urlHint={`Contoh preset instabox Astr: ${VPS_PRESET_URL} — bisa diganti URL VPS/PC/Termux kamu sendiri, tanpa /api di akhir.`}
+        urlPlaceholder={VPS_PRESET_URL}
+        active={backendMode === 'vps'}
+        test={tests.vps}
+        onUrlChange={setVpsUrl}
+        onTokenChange={setVpsToken}
+        onSaveAndTest={() => saveAndTest('vps')}
+      />
 
-        <div className="rounded-xl border border-warn/35 bg-warn/10 p-3 text-sm text-warn">
-          Admin token remote disimpan hanya di penyimpanan lokal perangkat ini (localStorage) dan
-          dikirim sebagai header Bearer ke Backend URL di atas. Admin token server lokal tidak
-          pernah ditulis ke localStorage. Jangan bagikan token ini, dan pakai HTTPS bila backend
-          diakses lewat internet.
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          <Btn onClick={() => void saveAndTest()} disabled={testState === 'testing'}>
-            {testState === 'testing' ? 'Menguji…' : 'Simpan & tes koneksi'}
-          </Btn>
-          {saved && testState !== 'testing' && <Badge tone="info">Tersimpan lokal</Badge>}
-        </div>
-        {testState === 'ok' && <p className="text-sm text-ok">{testMsg}</p>}
-        {testState === 'fail' && <p className="text-sm text-err">{testMsg}</p>}
-      </section>
+      <HomeConnectionCard
+        home="worker"
+        title="Cloudflare Worker"
+        url={workerUrl}
+        token={workerToken}
+        urlHint={`Contoh: ${WORKER_PLACEHOLDER_URL} — ganti <subdomain> dengan subdomain workers.dev kamu, tanpa /api di akhir.`}
+        urlPlaceholder={WORKER_PLACEHOLDER_URL}
+        active={backendMode === 'worker'}
+        test={tests.worker}
+        onUrlChange={setWorkerUrl}
+        onTokenChange={setWorkerToken}
+        onSaveAndTest={() => saveAndTest('worker')}
+      />
 
       <section className="glass min-w-0 mt-5 space-y-4 p-5">
         <h2 className="font-bold text-fg">Pengaturan server</h2>
+        <p className="text-sm text-muted">
+          Pengaturan ini milik backend rumah aktif ({homeTitle(backendMode)}); rumah lain
+          punya pengaturannya sendiri.
+        </p>
         {!adminToken ? (
           <p className="text-sm text-muted">
             {backendMode === 'ondevice'
               ? 'Server lokal belum terhubung — nyalakan dari kartu Server Lokal di atas untuk memuat pengaturan server.'
-              : 'Isi admin token dan tes koneksi dulu untuk memuat pengaturan server.'}
+              : `Isi admin token rumah ${homeTitle(backendMode)} dan tes koneksi dulu untuk memuat pengaturan server.`}
           </p>
         ) : serverLoading && !server ? (
           <Loading label="Memuat pengaturan server…" />

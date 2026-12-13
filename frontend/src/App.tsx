@@ -3,6 +3,7 @@ import { HashRouter, Link, Navigate, Route, Routes, useLocation } from 'react-ro
 import { api } from './lib/api';
 import { isNative } from './lib/hubBackend';
 import { startLocalBackend } from './lib/localBackend';
+import { homeTitle, normalizeCapabilities } from './lib/serverHome';
 import { startWs, stopWs } from './lib/ws';
 import { useStore } from './store/useStore';
 import Layout from './components/Layout';
@@ -22,14 +23,16 @@ import Settings from './pages/Settings';
  */
 function SetupGate() {
   const backendUrl = useStore((s) => s.backendUrl);
+  const backendMode = useStore((s) => s.backendMode);
   return (
     <div className="mx-auto flex min-h-[70dvh] max-w-lg flex-col items-center justify-center text-center">
       <Logo size={84} />
       <h1 className="mt-5 text-2xl font-extrabold text-fg">Selamat datang di Muse Agent Hub</h1>
       <p className="mt-2 text-sm leading-relaxed text-muted">
-        Mode backend saat ini adalah <b className="text-fg">Remote server</b>. Hubungkan aplikasi
-        ini dengan mengisi <b className="text-fg">Backend URL</b> dan{' '}
-        <b className="text-fg">admin token</b> dari server kamu (VPS/PC/Termux).
+        Rumah server aktif adalah <b className="text-fg">{homeTitle(backendMode)}</b>. Hubungkan
+        aplikasi ini dengan mengisi <b className="text-fg">URL backend</b> dan{' '}
+        <b className="text-fg">admin token</b> rumah tersebut di Pengaturan, atau pilih rumah
+        lain (Perangkat ini / VPS / Cloudflare Worker). Data tiap rumah terpisah.
       </p>
       <div className="glass-soft mt-5 w-full px-4 py-3 text-left text-sm">
         <p className="text-muted">Backend URL saat ini</p>
@@ -84,8 +87,8 @@ function LocalGate() {
         <Btn className="px-6 py-3" onClick={() => void startLocalBackend().catch(() => {})}>
           {stopped ? 'Nyalakan server lokal' : 'Coba lagi'}
         </Btn>
-        <Btn variant="ghost" className="px-6 py-3" onClick={() => setBackendMode('remote')}>
-          Pindah ke Remote server
+        <Btn variant="ghost" className="px-6 py-3" onClick={() => setBackendMode('vps')}>
+          Pindah ke VPS / Server
         </Btn>
         <Link to="/settings">
           <Btn variant="soft" className="px-6 py-3">Pengaturan</Btn>
@@ -127,7 +130,7 @@ export default function App() {
 
   // Health check berkala + WebSocket mengikuti koneksi aktif.
   const connected =
-    !!adminToken && (backendMode === 'remote' || localState === 'ready');
+    !!adminToken && (backendMode !== 'ondevice' || localState === 'ready');
   useEffect(() => {
     if (!connected) {
       stopWs();
@@ -150,6 +153,15 @@ export default function App() {
       window.clearInterval(timer);
     };
   }, [connected, adminToken, backendUrl, setHealth]);
+
+  // Health pertama bisa mengubah mode realtime (mis. Worker polling):
+  // restart realtime agar mengikuti kapabilitas yang baru diketahui.
+  const health = useStore((s) => s.health);
+  const realtime = normalizeCapabilities(health).realtime;
+  useEffect(() => {
+    if (connected && realtime) startWs();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [realtime]);
 
   return (
     <HashRouter>

@@ -2,12 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, siteUrl } from '../lib/api';
 import { copyText, formatBytes, formatDateTime } from '../lib/format';
 import { paginate } from '../lib/pagination';
+import { homeTitle, normalizeCapabilities } from '../lib/serverHome';
+import { useStore } from '../store/useStore';
 import type { Site } from '../lib/types';
 import { Badge, Btn, Empty, ErrorBox, Field, Loading, PageTitle, Pagination } from '../components/ui';
 
 const PER_PAGE = 6;
 
 export default function Deploy() {
+  const health = useStore((s) => s.health);
+  const backendMode = useStore((s) => s.backendMode);
+  // Deploy hanya dimatikan bila backend MELAPORKAN tidak mendukung
+  // (capabilities.static_deploy === false), mis. rumah Worker tertentu.
+  const deploySupported =
+    normalizeCapabilities(health).staticDeploy !== false;
   const [sites, setSites] = useState<Site[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -24,6 +32,11 @@ export default function Deploy() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(async () => {
+    if (!deploySupported) {
+      setSites([]);
+      setLoading(false);
+      return;
+    }
     setError(null);
     try {
       setSites(await api.sites());
@@ -32,7 +45,7 @@ export default function Deploy() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [deploySupported]);
 
   useEffect(() => {
     void load();
@@ -108,6 +121,15 @@ export default function Deploy() {
         }
       />
 
+      {!deploySupported && (
+        <div className="mb-5 rounded-2xl border border-warn/40 bg-warn/10 p-4 text-sm leading-relaxed text-warn">
+          <b>Deploy situs static tidak didukung backend rumah {homeTitle(backendMode)} ini</b>{' '}
+          (capabilities.static_deploy = false dari /api/health). Form deploy dinonaktifkan
+          agar tidak berpura-pura bisa. Untuk deploy situs, pindah ke rumah Perangkat ini
+          atau VPS/Server di Pengaturan — ingat data tiap rumah terpisah.
+        </div>
+      )}
+
       <section className="glass min-w-0 mb-5 p-5">
         <h2 className="font-bold text-fg">Deploy situs static</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted">
@@ -127,6 +149,7 @@ export default function Deploy() {
           <Field label="Nama situs" hint="Opsional; kosong = diambil dari nama file.">
             <input
               className="input"
+              disabled={!deploySupported}
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="mis. Portofolio Faza"
@@ -135,6 +158,7 @@ export default function Deploy() {
           <Field label="Slug (opsional)" hint="Bagian URL: /sites/<slug>/. Kosong = dibuatkan server.">
             <input
               className="input"
+              disabled={!deploySupported}
               value={slug}
               onChange={(e) => setSlug(e.target.value.toLowerCase())}
               placeholder="mis. portofolio"
@@ -143,7 +167,7 @@ export default function Deploy() {
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Btn variant="soft" onClick={() => fileInputRef.current?.click()} disabled={deploying}>
+          <Btn variant="soft" onClick={() => fileInputRef.current?.click()} disabled={deploying || !deploySupported}>
             Pilih file .zip / .html
           </Btn>
           <input
@@ -172,7 +196,7 @@ export default function Deploy() {
           ) : (
             <span className="text-sm text-faint">Belum ada file dipilih</span>
           )}
-          <Btn className="ml-auto" onClick={() => void deploy()} disabled={deploying || !file}>
+          <Btn className="ml-auto" onClick={() => void deploy()} disabled={deploying || !file || !deploySupported}>
             {deploying ? 'Mengunggah & deploy…' : 'Deploy sekarang'}
           </Btn>
         </div>
@@ -202,8 +226,12 @@ export default function Deploy() {
         <ErrorBox message={error} onRetry={() => void load()} />
       ) : sites.length === 0 ? (
         <Empty
-          title="Belum ada situs terdeploy"
-          hint="Deploy zip/html pertamamu lewat form di atas, lalu bagikan URL-nya ke agent atau siapa pun."
+          title={deploySupported ? 'Belum ada situs terdeploy' : 'Deploy tidak tersedia di rumah ini'}
+          hint={
+            deploySupported
+              ? 'Deploy zip/html pertamamu lewat form di atas, lalu bagikan URL-nya ke agent atau siapa pun.'
+              : 'Backend rumah server ini melaporkan tidak mendukung deploy situs static.'
+          }
         />
       ) : (
         <>

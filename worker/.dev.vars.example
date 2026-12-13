@@ -1,0 +1,4 @@
+# Salin menjadi .dev.vars untuk pengembangan lokal, lalu isi token admin
+# pilihanmu sendiri (jangan commit .dev.vars). Di produksi pakai:
+#   npx wrangler secret put HUB_ADMIN_TOKEN
+HUB_ADMIN_TOKEN=ganti-dengan-token-admin-rahasia

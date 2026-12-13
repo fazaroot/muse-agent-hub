@@ -4,6 +4,14 @@
 export interface Health {
   status?: string;
   version?: string;
+  /**
+   * Jenis backend: Worker melaporkan "cloudflare-worker-d1".
+   * Rust lama belum punya field ini — ketiadaannya berarti Rust
+   * (lihat detectBackendKind di lib/serverHome.js).
+   */
+  backend?: string;
+  /** Kapabilitas fitur backend (lampiran, deploy static, realtime, …). */
+  capabilities?: Record<string, unknown>;
   [key: string]: unknown;
 }
 

@@ -1,0 +1,55 @@
+# Muse Agent Hub v0.4.0 — backend Cloudflare Worker + D1.
+# Satu dari tiga rumah server (perangkat .so / VPS-instabox Rust / Worker+D1);
+# datanya terpisah, hanya satu yang aktif dipakai aplikasi pada satu waktu.
+#
+# Rahasia TIDAK ditulis di file ini:
+#   HUB_ADMIN_TOKEN  -> secret Worker:  npx wrangler secret put HUB_ADMIN_TOKEN
+#                       lokal: salin .dev.vars.example menjadi .dev.vars lalu isi.
+name = "muse-agent-hub"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+workers_dev = true
+
+[observability]
+enabled = true
+
+# Variabel non-rahasia saja.
+[vars]
+HUB_BACKEND = "cloudflare-worker-d1"
+
+# Dashboard React yang sama dengan mode Rust, disajikan sebagai static assets.
+# Bangun dulu: (cd ../frontend && npm run build)
+# run_worker_first memastikan /api, /mcp, /ws, /sites selalu ditangani Worker,
+# bukan fallback SPA.
+[assets]
+directory = "../frontend/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/mcp", "/ws", "/sites/*"]
+
+# Database D1. Buat sekali lalu ganti database_id dengan id hasil perintah:
+#   npx wrangler d1 create muse-agent-hub
+#   npx wrangler d1 migrations apply DB --remote
+[[d1_databases]]
+binding = "DB"
+database_name = "muse-agent-hub"
+database_id = "d980c447-85fc-4482-9776-dd2aeb52d373"
+migrations_dir = "migrations"
+
+# R2 OPSIONAL untuk lampiran/avatar/situs (batas lebih besar, setara Rust).
+# Tanpa binding ini Worker memakai blob D1 ter-chunk dengan batas lebih kecil
+# dan /api/health melaporkan capabilities.attachments = "d1-blob".
+# Aktifkan dengan membuat bucket lalu membuka komentar blok di bawah:
+#   npx wrangler r2 bucket create muse-agent-hub-files
+# [[r2_buckets]]
+# binding = "ATTACHMENTS"
+# bucket_name = "muse-agent-hub-files"
+
+# Realtime WebSocket lewat Durable Object (frontend ws.ts yang sama).
+[[durable_objects.bindings]]
+name = "HUB_SOCKET"
+class_name = "HubSocket"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["HubSocket"]

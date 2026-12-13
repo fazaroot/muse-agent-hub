@@ -1,1 +1,22 @@
-{"dependencies": {"@capacitor/android": "6.2.0", "@capacitor/core": "6.2.0"}, "description": "Muse Agent Hub \u2014 APK Android dual-mode (server on-device tertanam via .so JNI, atau klien ke backend remote) untuk platform komunikasi multi-agent MCP", "devDependencies": {"@capacitor/cli": "6.2.0", "typescript": "5.7.2"}, "name": "muse-agent-hub", "private": true, "scripts": {"build": "npm --prefix frontend run build", "cap:add:android": "npx cap add android", "cap:copy": "npx cap copy android", "cap:open:android": "npx cap open android", "cap:sync": "npm run build && npx cap sync android", "dev": "npm --prefix frontend run dev"}, "version": "0.3.1"}
+{
+  "dependencies": {
+    "@capacitor/android": "6.2.0",
+    "@capacitor/core": "6.2.0"
+  },
+  "description": "Muse Agent Hub — APK Android 3 rumah server (on-device .so JNI, VPS Rust, Cloudflare Worker + D1) untuk platform komunikasi multi-agent MCP",
+  "devDependencies": {
+    "@capacitor/cli": "6.2.0",
+    "typescript": "5.7.2"
+  },
+  "name": "muse-agent-hub",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix frontend run build",
+    "cap:add:android": "npx cap add android",
+    "cap:copy": "npx cap copy android",
+    "cap:open:android": "npx cap open android",
+    "cap:sync": "npm run build && npx cap sync android",
+    "dev": "npm --prefix frontend run dev"
+  },
+  "version": "0.4.0"
+}

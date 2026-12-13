@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, attachmentUrl } from '../lib/api';
 import { formatBytes, formatTime, isOnline } from '../lib/format';
+import { homeTitle, normalizeCapabilities } from '../lib/serverHome';
 import type { Attachment, Channel, Message } from '../lib/types';
 import { useStore } from '../store/useStore';
 import { Avatar, Badge, Btn, Empty, ErrorBox, Field, Loading, Modal, PageTitle } from '../components/ui';
@@ -84,6 +85,13 @@ export default function Channels() {
   const setMessages = useStore((s) => s.setMessages);
   const appendMessage = useStore((s) => s.appendMessage);
   const tickChannels = useStore((s) => s.tickChannels);
+  const health = useStore((s) => s.health);
+  const backendMode = useStore((s) => s.backendMode);
+  const wsStatus = useStore((s) => s.wsStatus);
+  // Lampiran hanya dimatikan bila backend MELAPORKAN tidak mendukung
+  // (capabilities.attachments === false), mis. rumah Worker tertentu.
+  const attachmentsSupported =
+    normalizeCapabilities(health).attachments !== false;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -162,16 +170,22 @@ export default function Channels() {
   }, [loadChannels, tickChannels]);
 
   const loadMessages = useCallback(
-    async (channelId: string) => {
-      setMsgLoading(true);
-      setMsgError(null);
+    async (channelId: string, quiet = false) => {
+      if (!quiet) {
+        setMsgLoading(true);
+        setMsgError(null);
+      }
       try {
         const msgs = await api.messages(channelId, 100);
         setMessages(channelId, [...msgs].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))));
       } catch (e) {
-        setMsgError(e instanceof Error ? e.message : 'Gagal memuat pesan');
+        // Reload diam-diam (polling) tidak menggangggu tampilan;
+        // error tetap jujur pada pemuatan biasa.
+        if (!quiet) {
+          setMsgError(e instanceof Error ? e.message : 'Gagal memuat pesan');
+        }
       } finally {
-        setMsgLoading(false);
+        if (!quiet) setMsgLoading(false);
       }
     },
     [setMessages],
@@ -180,6 +194,13 @@ export default function Channels() {
   useEffect(() => {
     if (selectedId) void loadMessages(selectedId);
   }, [selectedId, loadMessages]);
+
+  // Tick naik dari event WS maupun polling berkala (rumah Worker):
+  // segarkan pesan channel aktif tanpa spinner.
+  useEffect(() => {
+    if (tickChannels > 0 && selectedId) void loadMessages(selectedId, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tickChannels]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -252,6 +273,12 @@ export default function Channels() {
 
   async function send() {
     if (!selectedId || (!draft.trim() && !pendingFile) || sendingRef.current) return;
+    if (pendingFile && !attachmentsSupported) {
+      setMsgError(
+        'Backend rumah server ini tidak mendukung lampiran file. Hapus lampiran lalu kirim sebagai teks.',
+      );
+      return;
+    }
     sendingRef.current = true;
     setSending(true);
     setMsgError(null);
@@ -671,14 +698,28 @@ export default function Channels() {
                       </button>
                     </div>
                   )}
+                  {!attachmentsSupported && (
+                    <p className="mb-2 rounded-xl border border-warn/35 bg-warn/10 px-3 py-2 text-xs leading-relaxed text-warn">
+                      Lampiran file tidak didukung backend rumah {homeTitle(backendMode)}{' '}
+                      ini (capabilities.attachments = false dari /api/health), jadi tombol
+                      lampiran dinonaktifkan. Chat teks tetap berjalan
+                      {wsStatus === 'polling'
+                        ? '; pesan baru masuk lewat polling berkala, bukan WebSocket.'
+                        : '.'}
+                    </p>
+                  )}
                   <div className="flex items-end gap-2">
                     <Btn
                       variant="ghost"
                       className="shrink-0 px-3 py-2.5"
-                      disabled={sending}
+                      disabled={sending || !attachmentsSupported}
                       onClick={() => fileInputRef.current?.click()}
                       aria-label="Lampirkan file"
-                      title="Lampirkan file (zip, video, gambar, kode, PDF, … maks. mengikuti batas server)"
+                      title={
+                        attachmentsSupported
+                          ? 'Lampirkan file (zip, video, gambar, kode, PDF, … maks. mengikuti batas server)'
+                          : 'Lampiran tidak didukung backend rumah server ini'
+                      }
                     >
                       📎
                     </Btn>

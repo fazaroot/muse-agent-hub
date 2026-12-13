@@ -28,6 +28,25 @@ function base(): string {
   return cleanBackendUrl(useStore.getState().backendUrl);
 }
 
+/** fetch dengan timeout nyata (AbortController); timeout = error jujur. */
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+function isAbort(e: unknown): boolean {
+  return e instanceof DOMException && e.name === 'AbortError';
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const { adminToken } = useStore.getState();
   const headers: Record<string, string> = {
@@ -37,10 +56,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
   let res: Response;
   try {
-    res = await fetch(`${base()}${path}`, { ...init, headers });
-  } catch {
+    res = await fetchWithTimeout(`${base()}${path}`, { ...init, headers }, 30000);
+  } catch (e) {
     throw new ApiError(
-      `Tidak dapat menjangkau backend di ${base()}. Periksa Backend URL dan pastikan server berjalan.`,
+      isAbort(e)
+        ? `Backend di ${base()} tidak menjawab dalam 30 detik (timeout). Server mungkin mati atau jaringan lambat.`
+        : `Tidak dapat menjangkau backend di ${base()}. Periksa URL rumah server dan pastikan server berjalan.`,
     );
   }
   const text = await res.text();
@@ -94,10 +115,17 @@ async function postMultipart<T>(path: string, form: FormData): Promise<T> {
   if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
   let res: Response;
   try {
-    res = await fetch(`${base()}${path}`, { method: 'POST', headers, body: form });
-  } catch {
+    // Unggahan file boleh lama: timeout longgar 3 menit.
+    res = await fetchWithTimeout(
+      `${base()}${path}`,
+      { method: 'POST', headers, body: form },
+      180000,
+    );
+  } catch (e) {
     throw new ApiError(
-      `Tidak dapat menjangkau backend di ${base()}. Periksa Backend URL dan pastikan server berjalan.`,
+      isAbort(e)
+        ? `Unggahan ke ${base()} timeout setelah 3 menit. Periksa jaringan dan ukuran file.`
+        : `Tidak dapat menjangkau backend di ${base()}. Periksa URL rumah server dan pastikan server berjalan.`,
     );
   }
   const text = await res.text();
@@ -147,6 +175,76 @@ export function normalizeList<T>(data: unknown, ...keys: string[]): T[] {
 function num(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+export interface ConnectionTestResult {
+  health: Health;
+  /** true = token diterima, false = ditolak, null = token belum diisi. */
+  authOk: boolean | null;
+  latencyMs: number;
+}
+
+/**
+ * Tes koneksi NYATA ke alamat tujuan (bukan koneksi aktif): GET
+ * /api/health lalu, bila token diisi, GET /api/auth/check — keduanya
+ * dengan timeout. Melempar ApiError berbahasa jujur bila tidak
+ * terjangkau/timeout/HTTP error. Token tidak pernah di-log/ditampilkan.
+ */
+export async function testConnection(
+  backendUrl: string,
+  adminToken: string,
+  timeoutMs = 8000,
+): Promise<ConnectionTestResult> {
+  const target = cleanBackendUrl(backendUrl);
+  const started = performance.now();
+  let healthRes: Response;
+  try {
+    healthRes = await fetchWithTimeout(`${target}/api/health`, {}, timeoutMs);
+  } catch (e) {
+    throw new ApiError(
+      isAbort(e)
+        ? `${target} tidak menjawab dalam ${Math.round(timeoutMs / 1000)} detik (timeout). Server mungkin mati, URL salah, atau jaringan memblokir.`
+        : `Tidak dapat menjangkau ${target}. Periksa URL, koneksi internet, dan pastikan server berjalan.`,
+    );
+  }
+  const healthText = await healthRes.text();
+  let health: Health | null = null;
+  try {
+    health = JSON.parse(healthText) as Health;
+  } catch {
+    health = null;
+  }
+  if (!healthRes.ok) {
+    throw new ApiError(
+      `Server di ${target} menjawab HTTP ${healthRes.status} pada /api/health — alamat ini mungkin bukan backend Muse Agent Hub.`,
+      healthRes.status,
+    );
+  }
+  if (!health || typeof health !== 'object') {
+    throw new ApiError(
+      `Jawaban /api/health dari ${target} bukan JSON backend Muse Agent Hub. Periksa URL-nya.`,
+    );
+  }
+  const latencyMs = Math.round(performance.now() - started);
+
+  let authOk: boolean | null = null;
+  if (adminToken) {
+    try {
+      const authRes = await fetchWithTimeout(
+        `${target}/api/auth/check`,
+        { headers: { Authorization: `Bearer ${adminToken}` } },
+        timeoutMs,
+      );
+      authOk = authRes.ok;
+    } catch (e) {
+      throw new ApiError(
+        isAbort(e)
+          ? `Health check ${target} berhasil, tetapi pemeriksaan token timeout. Coba lagi.`
+          : `Health check ${target} berhasil, tetapi pemeriksaan token gagal dijangkau.`,
+      );
+    }
+  }
+  return { health, authOk, latencyMs };
 }
 
 export const api = {

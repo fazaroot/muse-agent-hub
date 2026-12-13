@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { APP_VERSION, homeShort } from '../lib/serverHome';
 import { useStore } from '../store/useStore';
 import { Logo } from './ui';
 
@@ -25,14 +26,17 @@ function StatusPill({ compact = false }: { compact?: boolean }) {
   const health = useStore((s) => s.health);
   const healthError = useStore((s) => s.healthError);
   const wsStatus = useStore((s) => s.wsStatus);
+  const backendMode = useStore((s) => s.backendMode);
   const ok = Boolean(health) && !healthError;
   return (
     <div className="glass-soft flex min-w-0 shrink items-center gap-2 px-3 py-1.5 text-xs">
       <span className={`h-2.5 w-2.5 rounded-full ${ok ? 'bg-ok pulse-dot' : 'bg-err'}`} />
-      <span className="truncate text-muted">{ok ? `Server online${health?.version ? ` · v${health.version}` : ''}` : 'Server tidak terjangkau'}</span>
+      <span className="truncate text-muted">{homeShort(backendMode)} · {ok ? `online${health?.version ? ` · v${health.version}` : ''}` : 'tidak terjangkau'}</span>
       <span className={`text-faint ${compact ? 'hidden min-[480px]:inline' : ''}`}>|</span>
-      <span className={`${compact ? 'hidden min-[480px]:inline' : ''} whitespace-nowrap ${wsStatus === 'open' ? 'text-ok' : 'text-warn'}`}>
-        WS {wsStatus === 'open' ? 'terhubung' : wsStatus === 'connecting' ? 'menyambung…' : 'terputus'}
+      <span className={`${compact ? 'hidden min-[480px]:inline' : ''} whitespace-nowrap ${wsStatus === 'open' || wsStatus === 'polling' ? 'text-ok' : 'text-warn'}`}>
+        {wsStatus === 'polling'
+          ? 'Polling berkala'
+          : `WS ${wsStatus === 'open' ? 'terhubung' : wsStatus === 'connecting' ? 'menyambung…' : 'terputus'}`}
       </span>
     </div>
   );
@@ -47,7 +51,7 @@ export default function Layout() {
           <Logo size={42} />
           <div className="min-w-0">
             <p className="truncate font-extrabold leading-tight text-fg">Muse Agent Hub</p>
-            <p className="text-xs text-muted">Kontrol &amp; chat agent</p>
+            <p className="text-xs text-muted">Kontrol &amp; chat agent · v{APP_VERSION}</p>
           </div>
         </div>
         <nav className="glass flex flex-1 flex-col gap-1 p-2" aria-label="Navigasi utama">

@@ -2,6 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../lib/api';
 import { formatRelative, formatTime } from '../lib/format';
+import {
+  backendKindLabel,
+  capabilityRows,
+  detectBackendKind,
+  homeTitle,
+} from '../lib/serverHome';
 import type { Dashboard as DashboardData, Message } from '../lib/types';
 import { useStore } from '../store/useStore';
 import { Avatar, Badge, Btn, Empty, ErrorBox, Loading, PageTitle } from '../components/ui';
@@ -12,6 +18,10 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const health = useStore((s) => s.health);
   const healthError = useStore((s) => s.healthError);
+  const backendMode = useStore((s) => s.backendMode);
+  const backendUrl = useStore((s) => s.backendUrl);
+  const wsStatus = useStore((s) => s.wsStatus);
+  const caps = capabilityRows(health);
   const tick = useStore((s) => s.tickDashboard);
   const agents = useStore((s) => s.agents);
   const setAgents = useStore((s) => s.setAgents);
@@ -76,19 +86,32 @@ export default function Dashboard() {
         <span className={`h-3 w-3 rounded-full ${health && !healthError ? 'bg-ok pulse-dot' : 'bg-err'}`} />
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-fg">
+            Rumah {homeTitle(backendMode)}
             {health && !healthError
-              ? `Server ${health.status ?? 'online'}${health.version ? ` · versi ${health.version}` : ''}`
-              : 'Server tidak terjangkau'}
+              ? ` · ${backendKindLabel(detectBackendKind(health, backendMode))} ${health.status ?? 'online'}${health.version ? ` · versi ${health.version}` : ''}`
+              : ' · tidak terjangkau'}
           </p>
-          <p className="truncate text-sm text-muted">
-            {healthError ?? 'Health check /api/health berhasil. Pesan baru masuk real-time lewat WebSocket.'}
+          <p className="break-all text-sm text-muted">
+            {healthError ??
+              `${backendUrl} — health check /api/health berhasil. ${
+                wsStatus === 'polling'
+                  ? 'Pesan baru masuk lewat polling berkala (backend ini tanpa WebSocket).'
+                  : 'Pesan baru masuk real-time lewat WebSocket.'
+              } Data rumah ini terpisah dari rumah server lain.`}
           </p>
+          {caps.length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {caps.map((c) => (
+                <Badge key={c.key} tone={c.ok ? 'ok' : 'warn'}>
+                  {c.label}: {c.valueText}
+                </Badge>
+              ))}
+            </div>
+          )}
         </div>
-        {healthError && (
-          <Link to="/settings">
-            <Btn variant="soft">Buka Pengaturan</Btn>
-          </Link>
-        )}
+        <Link to="/settings">
+          <Btn variant="soft">{healthError ? 'Buka Pengaturan' : 'Ganti rumah server'}</Btn>
+        </Link>
       </div>
 
       {loading && !data ? (

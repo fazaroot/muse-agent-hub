@@ -41,3 +41,13 @@ test('Halaman grid lain: container dan card min-w-0', () => {
   assert.match(channels, /grid w-full min-w-0 gap-4 lg:grid-cols/);
   assert.match(channels, /overflow-x-clip overflow-y-auto/);
 });
+
+test('Pengaturan v0.4.0: kartu 3 rumah server min-w-0, alamat break-all', () => {
+  const settings = read('../pages/Settings.tsx');
+  assert.match(settings, /grid w-full min-w-0 gap-3 sm:grid-cols-3/);
+  assert.match(settings, /min-w-0 rounded-2xl border p-4 text-left/);
+  assert.match(settings, /mt-2 block break-all text-xs text-neon3/);
+  // Form per rumah + hasil tes tidak boleh melebar di 360/390px.
+  assert.match(settings, /glass min-w-0 mt-5 space-y-4 p-5/);
+  assert.match(settings, /min-w-0 rounded-xl border p-3/);
+});

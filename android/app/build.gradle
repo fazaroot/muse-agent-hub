@@ -7,8 +7,8 @@ android {
         applicationId "com.fazax.museagenthub"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 5
-        versionName "0.3.1"
+        versionCode 6
+        versionName "0.4.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Backend Rust ditanam sebagai libmuse_agent_hub.so arm64 saja.
         ndk {
