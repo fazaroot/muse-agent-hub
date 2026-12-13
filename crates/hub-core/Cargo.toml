@@ -1,0 +1,19 @@
+[package]
+name = "hub-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+chrono.workspace = true
+uuid.workspace = true
+# rusqlite with bundled SQLite: chosen over sqlx because the hub is a
+# single-process, single-writer service. A Mutex<Connection> gives real
+# transactions and FK enforcement with no async pool or compile-time
+# database requirement, and `bundled` avoids a system libsqlite3 dependency.
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+rand = "0.8"
+thiserror = "2"

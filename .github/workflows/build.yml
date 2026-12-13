@@ -1,0 +1,97 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (Rust + frontend)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Cargo test
+        run: cargo test --workspace
+      - name: Frontend build
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - name: Python client syntax check
+        run: python3 -m py_compile tools/agent_client.py
+
+  build-server:
+    name: Build server (Linux x86_64)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+      - name: Build server release
+        run: cargo build --release -p hub-server
+      - name: Package server zip
+        run: |
+          mkdir -p dist-server/muse-agent-hub-server/frontend
+          cp target/release/muse-agent-hub dist-server/muse-agent-hub-server/
+          cp -r frontend/dist dist-server/muse-agent-hub-server/frontend/dist
+          cp README.md LICENSE .env.example dist-server/muse-agent-hub-server/
+          cp -r docs tools dist-server/muse-agent-hub-server/
+          cd dist-server && zip -r ../muse-agent-hub-server-linux-x86_64.zip muse-agent-hub-server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muse-agent-hub-server-linux-x86_64
+          path: muse-agent-hub-server-linux-x86_64.zip
+          retention-days: 14
+
+  build-android:
+    name: Build Android APK (debug)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            frontend/package-lock.json
+      - name: Install dependencies and build frontend
+        run: |
+          npm ci
+          npm --prefix frontend ci
+          npm run build
+      - name: Capacitor sync
+        run: npx cap sync android
+      - name: Gradle assembleDebug
+        working-directory: android
+        run: ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: muse-agent-hub-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
