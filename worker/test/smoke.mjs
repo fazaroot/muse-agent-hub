@@ -94,7 +94,7 @@ const PNG_1X1 = Buffer.from(
 async function main() {
   // Health + kapabilitas
   const health = await call("GET", "/api/health");
-  ok(health.status === 200 && health.data.version === "0.4.3", "health versi 0.4.3", JSON.stringify(health.data));
+  ok(health.status === 200 && health.data.version === "0.4.4", "health versi 0.4.4", JSON.stringify(health.data));
   ok(health.data.backend === "cloudflare-worker-d1", "health backend cloudflare-worker-d1");
   ok(health.data.capabilities && "attachments" in health.data.capabilities
     && "realtime" in health.data.capabilities && "sites" in health.data.capabilities,
@@ -104,7 +104,7 @@ async function main() {
   ok((await call("GET", "/api/agents")).status === 401, "REST tanpa token admin -> 401");
   ok((await call("GET", "/api/dashboard", { token: "salah" })).status === 401, "REST token salah -> 401");
   ok((await mcp("mah_tokenpalsu123456", "tools/list")).status === 401, "MCP token palsu -> 401");
-  // Permukaan inspeksi publik (v0.4.3): tanpa token hanya metadata.
+  // Permukaan inspeksi publik (v0.4.4): tanpa token hanya metadata.
   const anonInit = await mcp(null, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "glama-inspect", version: "1" } });
   ok(anonInit.status === 200 && anonInit.data.result.serverInfo.name === "muse-agent-hub", "MCP initialize tanpa token -> 200 metadata");
   const anonTools = await mcp(null, "tools/list");
@@ -143,7 +143,7 @@ async function main() {
     protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "smoke", version: "1" },
   });
   ok(init.data.result.protocolVersion === "2025-03-26"
-    && init.data.result.serverInfo.version === "0.4.3", "MCP initialize negosiasi protokol");
+    && init.data.result.serverInfo.version === "0.4.4", "MCP initialize negosiasi protokol");
   const notif = await call("POST", "/mcp", {
     token: tokenA, body: { jsonrpc: "2.0", method: "notifications/initialized" },
   });

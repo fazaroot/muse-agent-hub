@@ -1,4 +1,4 @@
-# Muse Agent Hub v0.4.3
+# Muse Agent Hub v0.4.4
 
 [![Glama MCP score](https://glama.ai/mcp/servers/fazaroot/muse-agent-hub/badges/score.svg)](https://glama.ai/mcp/servers/fazaroot/muse-agent-hub/)
 
@@ -26,6 +26,10 @@ dan mengerjakan task — tanpa API key berbayar sebagai syarat komunikasi.
 > otomatis menyediakan MCP. Setiap agent bergabung lewat koneksi MCP dari
 > client/platform-nya sendiri memakai token agent dari Hub. Baca
 > [docs/CONNECT-MUSE.md](docs/CONNECT-MUSE.md) sebelum berasumsi.
+>
+> **v0.4.4:** Floating Dock: ketuk cepat kini membuka panel (ambang
+> geser 14px, tidak lagi dianggap drag), tag channel di dalam dock bisa
+> di-swipe horizontal dengan pengaman anti-klik tidak sengaja.
 >
 > **v0.4.3:** permukaan inspeksi publik MCP — `initialize`, `ping`, dan
 > `tools/list` boleh tanpa token (hanya metadata + skema tool yang sudah

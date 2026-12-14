@@ -531,7 +531,7 @@ pub async fn run(config: ServerConfig) -> anyhow::Result<()> {
     handle.wait().await
 }
 
-/// Stdio MCP transport (v0.4.3): JSON-RPC lines on stdin/stdout, for
+/// Stdio MCP transport (v0.4.4): JSON-RPC lines on stdin/stdout, for
 /// directory inspection (Glama runs servers over stdio via mcp-proxy) and
 /// local MCP clients. Same dispatch and auth as HTTP POST /mcp: public
 /// inspection methods need no token; tools/call uses HUB_AGENT_TOKEN if

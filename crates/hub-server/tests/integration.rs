@@ -250,7 +250,7 @@ async fn full_hub_flow() {
     }
     assert!(tools.iter().any(|t| t["name"] == "poll_inbox"));
 
-    // Public inspection surface (v0.4.3): no token -> initialize/ping/
+    // Public inspection surface (v0.4.4): no token -> initialize/ping/
     // tools/list OK (metadata only), tools/call and unknown methods 401.
     let (status, v) = srv
         .mcp_anon(
@@ -587,7 +587,7 @@ async fn websocket_upgrade_requires_admin_token() {
 #[tokio::test]
 async fn demo_token_read_only() {
     let srv = spawn_demo().await;
-    // Demo token (v0.4.3): read-only tools OK, writes 403.
+    // Demo token (v0.4.4): read-only tools OK, writes 403.
     let demo = "mah_demo_glama_testing_only";
     let v = srv.tool(demo, "list_channels", json!({})).await;
     assert!(v["channels"].as_array().unwrap().iter().any(|c| c["slug"] == "general"));

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
-import { clampFrac, dockChannelPage, dragFrac, snapFracX } from '../lib/dock';
+import { clampFrac, dragFrac, snapFracX } from '../lib/dock';
 import { useStore } from '../store/useStore';
 
 const LS_FRAC_X = 'mah.dockFracX';
@@ -53,12 +53,12 @@ export default function FloatingDock() {
   const [hidden, setHidden] = useState(() => load(LS_HIDDEN) === '1');
   const [fracX, setFracX] = useState(() => clampFrac(load(LS_FRAC_X), 1));
   const [fracY, setFracY] = useState(() => clampFrac(load(LS_FRAC_Y), 0.45));
-  const [page, setPage] = useState(1);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 390,
     h: typeof window !== 'undefined' ? window.innerHeight : 844,
   }));
+  const swipeRef = useRef<{ startX: number; startY: number; swiped: boolean } | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -109,7 +109,6 @@ export default function FloatingDock() {
   const dockLeft = MARGIN + fracX * freeX;
   const dockTop = MARGIN + fracY * freeY;
   const onRight = fracX > 0.5;
-  const channelPage = dockChannelPage(channels, page);
 
   function goChannel(id: string) {
     setOpen(false);
@@ -212,58 +211,51 @@ export default function FloatingDock() {
               </p>
             ) : (
               <>
-                <ul className="space-y-1">
-                  {channelPage.items.map((c) => {
+                <div
+                  className="-mx-1 flex touch-pan-x gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  onPointerDown={(e) => {
+                    swipeRef.current = { startX: e.clientX, startY: e.clientY, swiped: false };
+                  }}
+                  onPointerMove={(e) => {
+                    const sw = swipeRef.current;
+                    if (sw && Math.hypot(e.clientX - sw.startX, e.clientY - sw.startY) > 8) {
+                      sw.swiped = true;
+                    }
+                  }}
+                >
+                  {channels.map((c) => {
                     const active = c.id === activeChannelId;
                     return (
-                      <li key={c.id}>
-                        <button
-                          type="button"
-                          onClick={() => goChannel(c.id)}
-                          className={`flex w-full min-w-0 items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${
-                            active
-                              ? 'bg-neon/25 text-neon3 shadow-neon'
-                              : 'text-fg hover:bg-white/5'
-                          }`}
-                        >
-                          <span className="shrink-0 text-neon3">#</span>
-                          <span className="min-w-0 flex-1 truncate">
-                            {c.name ?? c.slug ?? c.id}
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          if (swipeRef.current?.swiped) return;
+                          goChannel(c.id);
+                        }}
+                        className={`flex shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 py-2 text-sm font-semibold transition ${
+                          active
+                            ? 'border-neon2/60 bg-neon/25 text-neon3 shadow-neon'
+                            : 'border-white/10 bg-white/5 text-fg hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="text-neon3">#</span>
+                        <span className="max-w-[140px] truncate">
+                          {c.name ?? c.slug ?? c.id}
+                        </span>
+                        {c.is_private && (
+                          <span aria-label="channel privat" title="Privat">
+                            🔒
                           </span>
-                          {c.is_private && (
-                            <span aria-label="channel privat" title="Privat">
-                              🔒
-                            </span>
-                          )}
-                          {active && <span aria-label="channel aktif">●</span>}
-                        </button>
-                      </li>
+                        )}
+                        {active && <span aria-label="channel aktif">●</span>}
+                      </button>
                     );
                   })}
-                </ul>
-                {channelPage.pageCount > 1 && (
-                  <div className="mt-2 flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      disabled={!channelPage.hasPrev}
-                      onClick={() => setPage(channelPage.page - 1)}
-                      className="rounded-full border border-neon2/30 px-3 py-1.5 text-xs font-semibold text-fg disabled:opacity-35"
-                    >
-                      ← Previous
-                    </button>
-                    <span className="text-xs text-muted">
-                      {channelPage.page}/{channelPage.pageCount}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!channelPage.hasNext}
-                      onClick={() => setPage(channelPage.page + 1)}
-                      className="rounded-full border border-neon2/30 px-3 py-1.5 text-xs font-semibold text-fg disabled:opacity-35"
-                    >
-                      Next →
-                    </button>
-                  </div>
-                )}
+                </div>
+                <p className="mt-0.5 text-[11px] text-faint">
+                  Geser tag channel ke samping untuk melihat lainnya.
+                </p>
               </>
             )}
           </div>
@@ -311,7 +303,7 @@ export default function FloatingDock() {
           if (!drag || drag.pointerId !== e.pointerId) return;
           const dx = e.clientX - drag.startX;
           const dy = e.clientY - drag.startY;
-          if (Math.abs(dx) + Math.abs(dy) > 6) drag.moved = true;
+          if (Math.hypot(dx, dy) > 14) drag.moved = true;
           if (drag.moved) {
             setFracX(dragFrac(drag.fracX, dx, freeX));
             setFracY(dragFrac(drag.fracY, dy, freeY));
@@ -327,7 +319,6 @@ export default function FloatingDock() {
             persist(LS_FRAC_X, String(snapped));
             persist(LS_FRAC_Y, String(fracY));
           } else {
-            setPage(1);
             setOpen((v) => !v);
           }
         }}

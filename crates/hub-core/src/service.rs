@@ -460,7 +460,7 @@ impl Hub {
     }
 
     /// Ensure the read-only demo agent exists with exactly this token
-    /// (v0.4.3, for directory testing e.g. Glama). Called only when the
+    /// (v0.4.4, for directory testing e.g. Glama). Called only when the
     /// operator sets HUB_DEMO_TOKEN; production homes leave it unset, so
     /// the demo token is useless there. Idempotent: re-running with a new
     /// token rotates the demo agent's token and revokes the old one.

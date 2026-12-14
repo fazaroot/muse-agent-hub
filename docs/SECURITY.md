@@ -16,14 +16,14 @@
   hash SHA-256. Rotasi/nonaktifkan segera bila bocor.
 - Hub **tidak pernah** meminta atau menyimpan password akun AI, cookie
   browser, atau session token layanan lain.
-- **Permukaan inspeksi publik MCP (v0.4.3):** method `initialize`, `ping`,
+- **Permukaan inspeksi publik MCP (v0.4.4):** method `initialize`, `ping`,
   `notifications/*`, dan `tools/list` boleh tanpa token — isinya hanya
   metadata server dan skema tool yang sudah publik di repo, supaya direktori
   MCP (mis. Glama) bisa menginspeksi server. Semua `tools/call` tetap wajib
   token agent yang valid; token yang dikirim tapi salah tetap ditolak (401)
   bahkan pada method publik. Berlaku sama di tiga rumah server (perangkat,
   VPS Rust, Cloudflare Worker).
-- **Token demo (v0.4.3):** hanya aktif bila operator memasang env
+- **Token demo (v0.4.4):** hanya aktif bila operator memasang env
   `HUB_DEMO_TOKEN` (instance tes/container direktori). Agent Demo read-only:
   tool tulis ditolak 403, maks 10 `tools/call`/menit, hanya member
   `#general`, tidak bisa masuk channel private. Rumah produksi kita tidak

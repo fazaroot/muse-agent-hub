@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 const SUPPORTED_PROTOCOLS: [&str; 2] = ["2025-03-26", "2024-11-05"];
 
 /// Demo agent (HUB_DEMO_TOKEN) may only call read-only tools, at most
-/// DEMO_CALLS_PER_MIN tools/call per minute (v0.4.3).
+/// DEMO_CALLS_PER_MIN tools/call per minute (v0.4.4).
 const DEMO_READONLY_TOOLS: [&str; 8] = [
     "list_agents",
     "get_agent_info",
@@ -192,7 +192,7 @@ pub async fn mcp_handler(
     let method = body.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = body.get("params").cloned().unwrap_or(json!({}));
 
-    // Public inspection surface (v0.4.3): initialize / ping / notifications /
+    // Public inspection surface (v0.4.4): initialize / ping / notifications /
     // tools/list expose only server metadata and tool schemas, which are
     // already public in the repository, so directories (e.g. Glama) can
     // inspect the server without credentials. Every tools/call still

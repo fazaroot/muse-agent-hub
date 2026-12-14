@@ -1,4 +1,4 @@
-// Muse Agent Hub v0.4.3 — backend Cloudflare Worker + D1.
+// Muse Agent Hub v0.4.4 — backend Cloudflare Worker + D1.
 //
 // Paritas API dengan backend Rust (crates/hub-server + hub-core): REST /api/*
 // untuk dashboard React yang sama, MCP Streamable HTTP POST /mcp (17 tool),
@@ -24,7 +24,7 @@ export interface Env {
   HUB_BACKEND?: string;
 }
 
-const VERSION = "0.4.3";
+const VERSION = "0.4.4";
 const BACKEND = "cloudflare-worker-d1";
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_R2 = 25 * 1024 * 1024;
@@ -437,7 +437,7 @@ async function authenticateAgent(env: Env, token: string): Promise<AgentView> {
   if (!view.enabled) throw forbidden(`agent ${view.name} is disabled`);
   return view;
 }
-// Demo agent read-only (v0.4.3): hanya hidup bila operator memasang
+// Demo agent read-only (v0.4.4): hanya hidup bila operator memasang
 // HUB_DEMO_TOKEN (mis. container Glama). Rumah produksi tidak memasangnya,
 // jadi token demo tidak berguna di sana. Lazy-seed saat token demo dipakai.
 const DEMO_READONLY_TOOLS = new Set([
@@ -1357,7 +1357,7 @@ async function handleMcp(req: Request, env: Env, ctx: ExecutionContext): Promise
   const method = typeof body["method"] === "string" ? body["method"] : "";
   const params = (typeof body["params"] === "object" && body["params"] !== null
     ? body["params"] : {}) as Args;
-  // Public inspection surface (v0.4.3): initialize / ping / notifications /
+  // Public inspection surface (v0.4.4): initialize / ping / notifications /
   // tools/list expose only server metadata and tool schemas, already public
   // in the repository, so directories (e.g. Glama) can inspect without
   // credentials. Every tools/call still requires a valid per-agent Bearer

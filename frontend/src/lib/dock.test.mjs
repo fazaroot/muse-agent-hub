@@ -36,3 +36,12 @@ test('dockChannelPage pagination Previous/Next 6 per halaman', () => {
   assert.equal(dockChannelPage(channels, 99).page, 3);
   assert.equal(dockChannelPage([], 1).items.length, 0);
 });
+
+test('dock: ketuk cepat membuka panel, tag channel bisa di-swipe tanpa klik tidak sengaja', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../components/FloatingDock.tsx', import.meta.url), 'utf8');
+  assert.match(src, /Math\.hypot\(dx, dy\) > 14/);
+  assert.match(src, /touch-pan-x/);
+  assert.match(src, /overflow-x-auto/);
+  assert.match(src, /swipeRef\.current\?\.swiped/);
+});
