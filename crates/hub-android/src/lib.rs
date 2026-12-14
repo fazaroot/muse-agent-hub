@@ -109,6 +109,7 @@ pub fn start(data_dir: String, admin_token: String, bind: String) -> bool {
         admin_token: Some(admin_token.clone()),
         // On-device the APK bundles the UI; the server is API-only.
         frontend_dir: None,
+        demo_token: None,
     };
     let (ready_tx, ready_rx) = mpsc::channel::<Result<SocketAddr, String>>();
     let (stop_tx, stop_rx) = oneshot::channel::<()>();

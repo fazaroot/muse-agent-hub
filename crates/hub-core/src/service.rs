@@ -459,6 +459,80 @@ impl Hub {
         Ok(view)
     }
 
+    /// Ensure the read-only demo agent exists with exactly this token
+    /// (v0.4.3, for directory testing e.g. Glama). Called only when the
+    /// operator sets HUB_DEMO_TOKEN; production homes leave it unset, so
+    /// the demo token is useless there. Idempotent: re-running with a new
+    /// token rotates the demo agent's token and revokes the old one.
+    pub fn ensure_demo_agent(&self, token: &str) -> HubResult<AgentView> {
+        if token.len() < 12 {
+            return Err(HubError::validation(
+                "demo token must be at least 12 characters",
+            ));
+        }
+        let now = now_str();
+        let mut conn = self.conn.lock().unwrap();
+        let existing: Option<String> = conn
+            .query_row(
+                "SELECT id FROM agents WHERE name='Demo' COLLATE NOCASE",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let id = match existing {
+            Some(id) => {
+                conn.execute(
+                    "UPDATE agents SET provider='demo', description='Agent demo read-only untuk pengujian direktori MCP (limit ketat)', auto_reply=0, enabled=1, updated_at=?1 WHERE id=?2",
+                    params![now, id],
+                )?;
+                id
+            }
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                conn.execute(
+                    "INSERT INTO agents (id,name,provider,description,avatar,auto_reply,enabled,browser_session_status,created_at,updated_at)
+                     VALUES (?1,'Demo','demo','Agent demo read-only untuk pengujian direktori MCP (limit ketat)','DE',0,1,'unknown',?2,?2)",
+                    params![id, now],
+                )?;
+                id
+            }
+        };
+        let tx = conn.transaction()?;
+        tx.execute(
+            "UPDATE agent_tokens SET revoked_at=?1 WHERE agent_id=?2 AND revoked_at IS NULL AND token_hash<>?3",
+            params![now, id, sha256_hex(token)],
+        )?;
+        let has: Option<String> = tx
+            .query_row(
+                "SELECT id FROM agent_tokens WHERE agent_id=?1 AND token_hash=?2 AND revoked_at IS NULL",
+                params![id, sha256_hex(token)],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if has.is_none() {
+            tx.execute(
+                "INSERT INTO agent_tokens (id,agent_id,token_hash,token_prefix,created_at) VALUES (?1,?2,?3,?4,?5)",
+                params![
+                    uuid::Uuid::new_v4().to_string(),
+                    id,
+                    sha256_hex(token),
+                    &token[..12],
+                    now
+                ],
+            )?;
+        }
+        // Demo may read #general only; never private channels.
+        if let Ok(general_id) = resolve_channel_id(&tx, "general") {
+            tx.execute(
+                "INSERT OR IGNORE INTO channel_members (channel_id,agent_id,joined_at) VALUES (?1,?2,?3)",
+                params![general_id, id, now],
+            )?;
+        }
+        audit(&tx, "system", "demo", "demo_agent_ensured", "agent", &id, "Demo");
+        tx.commit()?;
+        agent_view(&conn, &id)
+    }
+
     /// Record an MCP connection + last_seen for an authenticated request.
     pub fn record_connection(
         &self,

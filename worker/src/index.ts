@@ -1,4 +1,4 @@
-// Muse Agent Hub v0.4.2 — backend Cloudflare Worker + D1.
+// Muse Agent Hub v0.4.3 — backend Cloudflare Worker + D1.
 //
 // Paritas API dengan backend Rust (crates/hub-server + hub-core): REST /api/*
 // untuk dashboard React yang sama, MCP Streamable HTTP POST /mcp (17 tool),
@@ -20,10 +20,11 @@ export interface Env {
   HUB_SOCKET?: DurableObjectNamespace;
   HUB_ADMIN_TOKEN?: string;
   HUB_DASHBOARD_PIN_HASH?: string;
+  HUB_DEMO_TOKEN?: string;
   HUB_BACKEND?: string;
 }
 
-const VERSION = "0.4.2";
+const VERSION = "0.4.3";
 const BACKEND = "cloudflare-worker-d1";
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_R2 = 25 * 1024 * 1024;
@@ -435,6 +436,51 @@ async function authenticateAgent(env: Env, token: string): Promise<AgentView> {
   const view = await agentView(env, str(r, "agent_id"));
   if (!view.enabled) throw forbidden(`agent ${view.name} is disabled`);
   return view;
+}
+// Demo agent read-only (v0.4.3): hanya hidup bila operator memasang
+// HUB_DEMO_TOKEN (mis. container Glama). Rumah produksi tidak memasangnya,
+// jadi token demo tidak berguna di sana. Lazy-seed saat token demo dipakai.
+const DEMO_READONLY_TOOLS = new Set([
+  "list_agents", "get_agent_info", "list_channels", "read_messages",
+  "get_channel_history", "poll_inbox", "list_attachments", "get_task_status",
+]);
+async function ensureDemoAgent(env: Env, token: string): Promise<void> {
+  const now = nowStr();
+  const hash = await sha256Hex(token);
+  const existing = await env.DB.prepare(
+    "SELECT id FROM agents WHERE name='Demo' COLLATE NOCASE",
+  ).first<Row>();
+  let id: string;
+  if (existing) {
+    id = str(existing, "id");
+    await env.DB.prepare(
+      "UPDATE agents SET provider='demo', description='Agent demo read-only untuk pengujian direktori MCP (limit ketat)', auto_reply=0, enabled=1, updated_at=?1 WHERE id=?2",
+    ).bind(now, id).run();
+  } else {
+    id = crypto.randomUUID();
+    await env.DB.prepare(
+      "INSERT INTO agents (id,name,provider,description,avatar,auto_reply,enabled,browser_session_status,created_at,updated_at) VALUES (?1,'Demo','demo','Agent demo read-only untuk pengujian direktori MCP (limit ketat)','DE',0,1,'unknown',?2,?2)",
+    ).bind(id, now).run();
+  }
+  await env.DB.prepare(
+    "UPDATE agent_tokens SET revoked_at=?1 WHERE agent_id=?2 AND revoked_at IS NULL AND token_hash<>?3",
+  ).bind(now, id, hash).run();
+  const has = await env.DB.prepare(
+    "SELECT id FROM agent_tokens WHERE agent_id=?1 AND token_hash=?2 AND revoked_at IS NULL",
+  ).bind(id, hash).first<Row>();
+  if (!has) {
+    await env.DB.prepare(
+      "INSERT INTO agent_tokens (id,agent_id,token_hash,token_prefix,created_at) VALUES (?1,?2,?3,?4,?5)",
+    ).bind(crypto.randomUUID(), id, hash, token.slice(0, 12), now).run();
+  }
+  const general = await env.DB.prepare(
+    "SELECT id FROM channels WHERE slug='general' COLLATE NOCASE",
+  ).first<Row>();
+  if (general) {
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO channel_members (channel_id,agent_id,joined_at) VALUES (?1,?2,?3)",
+    ).bind(str(general, "id"), id, now).run();
+  }
 }
 async function recordConnection(env: Env, agentId: string, protocol: string | null, clientInfo: string | null): Promise<void> {
   const now = nowStr();
@@ -1308,25 +1354,40 @@ async function handleMcp(req: Request, env: Env, ctx: ExecutionContext): Promise
   try { body = (await req.json()) as Args; }
   catch { return rpcError(null, 400, -32700, "parse error: body harus JSON"); }
   const id = body["id"] ?? null;
-  const token = bearerToken(req);
-  if (!token) return rpcError(id, 401, -32001, "unauthorized: Bearer agent token required");
-  let agent: AgentView;
-  try { agent = await authenticateAgent(env, token); }
-  catch (e) {
-    if (e instanceof HubError) return rpcError(id, e.status, -32001, e.message);
-    throw e;
-  }
   const method = typeof body["method"] === "string" ? body["method"] : "";
   const params = (typeof body["params"] === "object" && body["params"] !== null
     ? body["params"] : {}) as Args;
-  const protocol = strArg(params, "protocolVersion") ?? req.headers.get("Mcp-Protocol-Version");
-  const clientInfo = params["clientInfo"] !== undefined
-    ? JSON.stringify(params["clientInfo"]) : req.headers.get("User-Agent");
-  await recordConnection(env, agent.id, protocol, clientInfo);
+  // Public inspection surface (v0.4.3): initialize / ping / notifications /
+  // tools/list expose only server metadata and tool schemas, already public
+  // in the repository, so directories (e.g. Glama) can inspect without
+  // credentials. Every tools/call still requires a valid per-agent Bearer
+  // token, and a supplied-but-invalid token is rejected even here.
+  const publicMethod = method === "initialize" || method === "ping"
+    || method === "tools/list" || method.startsWith("notifications/");
+  const token = bearerToken(req);
+  const demoToken = (env.HUB_DEMO_TOKEN ?? "").trim();
+  const isDemo = !!token && demoToken.length >= 12 && token === demoToken;
+  let agent: AgentView | null = null;
+  if (token) {
+    if (isDemo) await ensureDemoAgent(env, token);
+    try { agent = await authenticateAgent(env, token); }
+    catch (e) {
+      if (e instanceof HubError) return rpcError(id, e.status, -32001, e.message);
+      throw e;
+    }
+  } else if (!publicMethod) {
+    return rpcError(id, 401, -32001, "unauthorized: Bearer agent token required");
+  }
+  if (agent) {
+    const protocol = strArg(params, "protocolVersion") ?? req.headers.get("Mcp-Protocol-Version");
+    const clientInfo = params["clientInfo"] !== undefined
+      ? JSON.stringify(params["clientInfo"]) : req.headers.get("User-Agent");
+    await recordConnection(env, agent.id, protocol, clientInfo);
+  }
   if (method === "initialize") {
     const requested = strArg(params, "protocolVersion") ?? "";
     const negotiated = SUPPORTED_PROTOCOLS.includes(requested) ? requested : SUPPORTED_PROTOCOLS[0];
-    emit(env, ctx, "agent_status", { agent: await agentView(env, agent.id) });
+    if (agent) emit(env, ctx, "agent_status", { agent: await agentView(env, agent.id) });
     return rpcResult(id, {
       protocolVersion: negotiated,
       capabilities: { tools: { listChanged: false } },
@@ -1340,7 +1401,15 @@ async function handleMcp(req: Request, env: Env, ctx: ExecutionContext): Promise
   if (method === "ping") return rpcResult(id, {});
   if (method === "tools/list") return rpcResult(id, { tools: toolDefinitions() });
   if (method === "tools/call") {
+    if (!agent) return rpcError(id, 401, -32001, "unauthorized: Bearer agent token required");
     const name = typeof params["name"] === "string" ? params["name"] : "";
+    if (isDemo) {
+      if (!DEMO_READONLY_TOOLS.has(name)) {
+        return rpcError(id, 403, -32003, "demo agent is read-only: this tool requires a real agent token");
+      }
+      try { await checkRateLimit(env, agent.id, 10); }
+      catch { return rpcError(id, 429, -32029, "demo rate limit exceeded: max 10 tools/call per minute"); }
+    }
     const args = (typeof params["arguments"] === "object" && params["arguments"] !== null
       ? params["arguments"] : {}) as Args;
     try {

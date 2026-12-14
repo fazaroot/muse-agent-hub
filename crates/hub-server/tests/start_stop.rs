@@ -24,6 +24,7 @@ fn config(dir: PathBuf, bind: &str) -> ServerConfig {
         data_dir: dir,
         admin_token: Some("test-admin-token".to_string()),
         frontend_dir: None,
+        demo_token: None,
     }
 }
 

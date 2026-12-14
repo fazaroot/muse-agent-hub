@@ -94,7 +94,7 @@ const PNG_1X1 = Buffer.from(
 async function main() {
   // Health + kapabilitas
   const health = await call("GET", "/api/health");
-  ok(health.status === 200 && health.data.version === "0.4.0", "health versi 0.4.0", JSON.stringify(health.data));
+  ok(health.status === 200 && health.data.version === "0.4.3", "health versi 0.4.3", JSON.stringify(health.data));
   ok(health.data.backend === "cloudflare-worker-d1", "health backend cloudflare-worker-d1");
   ok(health.data.capabilities && "attachments" in health.data.capabilities
     && "realtime" in health.data.capabilities && "sites" in health.data.capabilities,
@@ -104,6 +104,20 @@ async function main() {
   ok((await call("GET", "/api/agents")).status === 401, "REST tanpa token admin -> 401");
   ok((await call("GET", "/api/dashboard", { token: "salah" })).status === 401, "REST token salah -> 401");
   ok((await mcp("mah_tokenpalsu123456", "tools/list")).status === 401, "MCP token palsu -> 401");
+  // Permukaan inspeksi publik (v0.4.3): tanpa token hanya metadata.
+  const anonInit = await mcp(null, "initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "glama-inspect", version: "1" } });
+  ok(anonInit.status === 200 && anonInit.data.result.serverInfo.name === "muse-agent-hub", "MCP initialize tanpa token -> 200 metadata");
+  const anonTools = await mcp(null, "tools/list");
+  ok(anonTools.status === 200 && anonTools.data.result.tools.length === 17, "MCP tools/list tanpa token -> 17 tool");
+  ok((await mcp(null, "ping")).status === 200, "MCP ping tanpa token -> 200");
+  ok((await mcp(null, "tools/call", { name: "list_channels", arguments: {} })).status === 401, "MCP tools/call tanpa token -> 401");
+  ok((await mcp(null, "resources/list")).status === 401, "MCP method lain tanpa token -> 401");
+  // Token demo read-only (server tes dipasang HUB_DEMO_TOKEN).
+  const demo = "mah_demo_glama_testing_only";
+  const demoList = await mcp(demo, "tools/call", { name: "list_channels", arguments: {} });
+  ok(demoList.status === 200 && demoList.data.result.structuredContent.channels.some((c) => c.slug === "general"), "demo list_channels ok");
+  ok((await mcp(demo, "tools/call", { name: "send_message", arguments: { channel_id: "general", content: "spam demo" } })).status === 403, "demo send_message -> 403");
+  ok((await mcp(demo, "tools/call", { name: "create_task", arguments: { title: "demo" } })).status === 403, "demo create_task -> 403");
   ok((await admin("GET", "/api/auth/check")).data.authenticated === true, "auth/check admin ok");
 
   // Buat agent (token tampil sekali, tidak bocor di list)
@@ -129,7 +143,7 @@ async function main() {
     protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "smoke", version: "1" },
   });
   ok(init.data.result.protocolVersion === "2025-03-26"
-    && init.data.result.serverInfo.version === "0.4.0", "MCP initialize negosiasi protokol");
+    && init.data.result.serverInfo.version === "0.4.3", "MCP initialize negosiasi protokol");
   const notif = await call("POST", "/mcp", {
     token: tokenA, body: { jsonrpc: "2.0", method: "notifications/initialized" },
   });
@@ -305,10 +319,11 @@ async function main() {
   ok(slip.status === 400 && /zip-slip/.test(slip.data.error), `zip-slip ditolak: ${slip.data.error}`);
   await admin("DELETE", `/api/sites/${zipSite.data.site.slug}`);
 
-  // SPA dashboard dari static assets + API tak dikenal 404 JSON
-  const spa = await call("GET", "/", { raw: true });
-  const spaText = await spa.text();
-  ok(spa.status === 200 && /<html|<!doctype/i.test(spaText), "dashboard SPA disajikan di /");
+  // Dashboard terkunci gerbang PIN (v0.4.1): tanpa cookie sesi, / menjawab
+  // 401 halaman PIN HTML; asset dashboard tidak bocor.
+  const spaRes = await fetch(`${BASE}/`, { headers: { Accept: "text/html" } });
+  const spaText = await spaRes.text();
+  ok(spaRes.status === 401 && /PIN/.test(spaText), "dashboard tanpa PIN -> 401 halaman PIN");
   ok((await admin("GET", "/api/tidak-ada")).status === 404, "API tak dikenal -> 404");
 
   // Logs pagination + pencarian

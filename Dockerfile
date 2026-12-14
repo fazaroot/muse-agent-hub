@@ -22,4 +22,6 @@ ENV HUB_BIND=0.0.0.0:8787 HUB_DATA_DIR=/app/data
 EXPOSE 8787
 VOLUME ["/app/data"]
 # Wajib set HUB_ADMIN_TOKEN lewat environment saat menjalankan container.
+# Opsional HUB_DEMO_TOKEN=<token-demo> mengaktifkan agent Demo read-only
+# (limit 10 tools/call/menit) untuk pengujian direktori MCP seperti Glama.
 CMD ["/app/muse-agent-hub"]

@@ -10,6 +10,34 @@ use serde_json::{json, Value};
 
 const SUPPORTED_PROTOCOLS: [&str; 2] = ["2025-03-26", "2024-11-05"];
 
+/// Demo agent (HUB_DEMO_TOKEN) may only call read-only tools, at most
+/// DEMO_CALLS_PER_MIN tools/call per minute (v0.4.3).
+const DEMO_READONLY_TOOLS: [&str; 8] = [
+    "list_agents",
+    "get_agent_info",
+    "list_channels",
+    "read_messages",
+    "get_channel_history",
+    "poll_inbox",
+    "list_attachments",
+    "get_task_status",
+];
+const DEMO_CALLS_PER_MIN: usize = 10;
+
+fn demo_rate_ok() -> bool {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CALLS: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
+    let now = Instant::now();
+    let mut calls = CALLS.lock().unwrap();
+    calls.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+    if calls.len() >= DEMO_CALLS_PER_MIN {
+        return false;
+    }
+    calls.push(now);
+    true
+}
+
 fn rpc_result(id: Value, result: Value) -> Response {
     (StatusCode::OK, Json(json!({ "jsonrpc": "2.0", "id": id, "result": result })))
         .into_response()
@@ -161,44 +189,66 @@ pub async fn mcp_handler(
     Json(body): Json<Value>,
 ) -> Response {
     let id = body.get("id").cloned().unwrap_or(Value::Null);
-    // Per-agent Bearer token auth (never an AI password/cookie).
-    let Some(token) = bearer_token(&headers) else {
-        return rpc_error(id, StatusCode::UNAUTHORIZED, -32001, "unauthorized: Bearer agent token required");
-    };
-    let agent = match state.hub.authenticate_agent_token(&token) {
-        Ok(a) => a,
-        Err(e) => {
-            let status = StatusCode::from_u16(e.status_code()).unwrap_or(StatusCode::UNAUTHORIZED);
-            return rpc_error(id, status, -32001, &e.to_string());
-        }
-    };
-
     let method = body.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = body.get("params").cloned().unwrap_or(json!({}));
 
+    // Public inspection surface (v0.4.3): initialize / ping / notifications /
+    // tools/list expose only server metadata and tool schemas, which are
+    // already public in the repository, so directories (e.g. Glama) can
+    // inspect the server without credentials. Every tools/call still
+    // requires a valid per-agent Bearer token, and a supplied-but-invalid
+    // token is rejected even on the public methods.
+    let public_method = matches!(method, "initialize" | "ping" | "tools/list")
+        || method.starts_with("notifications/");
+    let mut is_demo = false;
+    let agent = match bearer_token(&headers) {
+        Some(token) => match state.hub.authenticate_agent_token(&token) {
+            Ok(a) => {
+                is_demo = state.demo_token.as_deref() == Some(token.as_str());
+                Some(a)
+            }
+            Err(e) => {
+                let status =
+                    StatusCode::from_u16(e.status_code()).unwrap_or(StatusCode::UNAUTHORIZED);
+                return rpc_error(id, status, -32001, &e.to_string());
+            }
+        },
+        None if public_method => None,
+        None => {
+            return rpc_error(
+                id,
+                StatusCode::UNAUTHORIZED,
+                -32001,
+                "unauthorized: Bearer agent token required",
+            );
+        }
+    };
+
     // Record connection + last_seen on every authenticated MCP request.
-    let protocol = params
-        .get("protocolVersion")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .or_else(|| {
-            headers
-                .get("mcp-protocol-version")
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.to_string())
-        });
-    let client_info = params
-        .get("clientInfo")
-        .map(|v| v.to_string())
-        .or_else(|| {
-            headers
-                .get(axum::http::header::USER_AGENT)
-                .and_then(|v| v.to_str().ok())
-                .map(|s| s.to_string())
-        });
-    let _ = state
-        .hub
-        .record_connection(&agent.id, protocol.as_deref(), client_info.as_deref());
+    if let Some(agent) = &agent {
+        let protocol = params
+            .get("protocolVersion")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .or_else(|| {
+                headers
+                    .get("mcp-protocol-version")
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string())
+            });
+        let client_info = params
+            .get("clientInfo")
+            .map(|v| v.to_string())
+            .or_else(|| {
+                headers
+                    .get(axum::http::header::USER_AGENT)
+                    .and_then(|v| v.to_str().ok())
+                    .map(|s| s.to_string())
+            });
+        let _ = state
+            .hub
+            .record_connection(&agent.id, protocol.as_deref(), client_info.as_deref());
+    }
 
     match method {
         "initialize" => {
@@ -211,10 +261,12 @@ pub async fn mcp_handler(
             } else {
                 SUPPORTED_PROTOCOLS[0]
             };
-            state.emit(
-                "agent_status",
-                json!({ "agent": state.hub.get_agent(&agent.id).unwrap_or(agent.clone()) }),
-            );
+            if let Some(agent) = &agent {
+                state.emit(
+                    "agent_status",
+                    json!({ "agent": state.hub.get_agent(&agent.id).unwrap_or(agent.clone()) }),
+                );
+            }
             rpc_result(
                 id,
                 json!({
@@ -232,9 +284,36 @@ pub async fn mcp_handler(
         "ping" => rpc_result(id, json!({})),
         "tools/list" => rpc_result(id, json!({ "tools": tool_definitions() })),
         "tools/call" => {
+            // Unreachable without a token (rejected above), kept explicit.
+            let Some(agent) = &agent else {
+                return rpc_error(
+                    id,
+                    StatusCode::UNAUTHORIZED,
+                    -32001,
+                    "unauthorized: Bearer agent token required",
+                );
+            };
             let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            if is_demo {
+                if !DEMO_READONLY_TOOLS.contains(&name) {
+                    return rpc_error(
+                        id,
+                        StatusCode::FORBIDDEN,
+                        -32003,
+                        "demo agent is read-only: this tool requires a real agent token",
+                    );
+                }
+                if !demo_rate_ok() {
+                    return rpc_error(
+                        id,
+                        StatusCode::TOO_MANY_REQUESTS,
+                        -32029,
+                        "demo rate limit exceeded: max 10 tools/call per minute",
+                    );
+                }
+            }
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            call_tool(&state, &agent, id, name, &args)
+            call_tool(&state, agent, id, name, &args)
         }
         _ => rpc_error(
             id,

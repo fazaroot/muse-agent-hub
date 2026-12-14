@@ -43,6 +43,9 @@ pub struct AppState {
     /// paths answer an honest JSON 404). Defaults to `frontend/dist` so the
     /// host binary keeps its v0.1.0 behaviour.
     pub frontend_dir: Option<PathBuf>,
+    /// Demo token (HUB_DEMO_TOKEN) for read-only directory testing.
+    /// None in production homes: the demo agent does not exist there.
+    pub demo_token: Option<String>,
     /// Direktori data (SQLite + avatars/attachments/sites). Default ./data;
     /// ServerConfig::start mengisinya dari konfigurasi server.
     pub data_dir: PathBuf,
@@ -62,6 +65,7 @@ impl AppState {
             tx,
             started: Instant::now(),
             frontend_dir: Some(PathBuf::from("frontend/dist")),
+            demo_token: None,
             data_dir: PathBuf::from("./data"),
             shutdown_tx,
             shutdown_rx,
@@ -341,6 +345,9 @@ pub struct ServerConfig {
     /// Static frontend directory to serve. `None` disables static serving
     /// (on-device mode: the APK bundles the UI, the server is API-only).
     pub frontend_dir: Option<PathBuf>,
+    /// HUB_DEMO_TOKEN: enables the read-only Demo agent for directory
+    /// testing (e.g. Glama). Leave unset in production.
+    pub demo_token: Option<String>,
 }
 
 impl ServerConfig {
@@ -353,6 +360,10 @@ impl ServerConfig {
             admin_token: std::env::var("HUB_ADMIN_TOKEN").ok().filter(|t| !t.trim().is_empty()),
             // HUB_FRONTEND_DIR set (non-empty) wins; set-but-empty disables
             // static serving; unset keeps the v0.1.0 host default.
+            demo_token: std::env::var("HUB_DEMO_TOKEN")
+                .ok()
+                .map(|t| t.trim().to_string())
+                .filter(|t| t.len() >= 12),
             frontend_dir: match std::env::var("HUB_FRONTEND_DIR") {
                 Ok(dir) if dir.trim().is_empty() => None,
                 Ok(dir) => Some(PathBuf::from(dir)),
@@ -479,7 +490,12 @@ pub async fn start(config: ServerConfig) -> anyhow::Result<ServerHandle> {
     let local_addr = listener.local_addr()?;
     let admin_token = resolve_admin_token(&config)?;
     let hub = Hub::open(&config.data_dir)?;
+    if let Some(demo) = &config.demo_token {
+        hub.ensure_demo_agent(demo)?;
+        tracing::info!("demo agent enabled (read-only, HUB_DEMO_TOKEN set)");
+    }
     let mut state = AppState::new(hub, admin_token);
+    state.demo_token = config.demo_token.clone();
     state.frontend_dir = config.frontend_dir.clone();
     state.data_dir = config.data_dir.clone();
     let shutdown_tx = state.shutdown_tx.clone();

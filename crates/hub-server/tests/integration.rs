@@ -11,10 +11,24 @@ struct TestServer {
 }
 
 async fn spawn() -> TestServer {
+    spawn_inner(false).await
+}
+
+async fn spawn_demo() -> TestServer {
+    spawn_inner(true).await
+}
+
+async fn spawn_inner(demo: bool) -> TestServer {
     let dir = std::env::temp_dir().join(format!("muse-agent-hub-test-{}", uuid_like()));
     std::fs::create_dir_all(&dir).unwrap();
     let hub = Hub::open(&dir).unwrap();
+    if demo {
+        hub.ensure_demo_agent("mah_demo_glama_testing_only").unwrap();
+    }
     let mut state = AppState::new(hub, "test-admin-token".to_string());
+    if demo {
+        state.demo_token = Some("mah_demo_glama_testing_only".to_string());
+    }
     state.data_dir = dir.clone();
     state.frontend_dir = None;
     let app = build_app(state);
@@ -74,6 +88,24 @@ impl TestServer {
             .client
             .post(format!("{}/mcp", self.base))
             .bearer_auth(token)
+            .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
+            .send()
+            .await
+            .unwrap();
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap();
+        let value: Value = if text.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_str(&text).unwrap()
+        };
+        (status, value)
+    }
+
+    async fn mcp_anon(&self, method: &str, params: Value) -> (u16, Value) {
+        let resp = self
+            .client
+            .post(format!("{}/mcp", self.base))
             .json(&json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }))
             .send()
             .await
@@ -217,6 +249,31 @@ async fn full_hub_flow() {
         assert!(t["inputSchema"]["properties"].is_object(), "tool {} schema", t["name"]);
     }
     assert!(tools.iter().any(|t| t["name"] == "poll_inbox"));
+
+    // Public inspection surface (v0.4.3): no token -> initialize/ping/
+    // tools/list OK (metadata only), tools/call and unknown methods 401.
+    let (status, v) = srv
+        .mcp_anon(
+            "initialize",
+            json!({ "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "glama-inspect", "version": "1" } }),
+        )
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(v["result"]["serverInfo"]["name"], "muse-agent-hub");
+    let (status, v) = srv.mcp_anon("tools/list", json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 17);
+    let (status, _) = srv.mcp_anon("ping", json!({})).await;
+    assert_eq!(status, 200);
+    let (status, _) = srv
+        .mcp_anon(
+            "tools/call",
+            json!({ "name": "list_channels", "arguments": {} }),
+        )
+        .await;
+    assert_eq!(status, 401);
+    let (status, _) = srv.mcp_anon("resources/list", json!({})).await;
+    assert_eq!(status, 401);
 
     // Join public channel, send mention, dedup by client_msg_id.
     srv.tool(&alpha_token, "join_channel", json!({ "channel_id": "general" })).await;
@@ -525,4 +582,26 @@ async fn websocket_upgrade_requires_admin_token() {
     assert!(denied.contains("401"), "expected 401, got: {}", denied);
 
     let _ = std::fs::remove_dir_all(&srv.dir);
+}
+
+#[tokio::test]
+async fn demo_token_read_only() {
+    let srv = spawn_demo().await;
+    // Demo token (v0.4.3): read-only tools OK, writes 403.
+    let demo = "mah_demo_glama_testing_only";
+    let v = srv.tool(demo, "list_channels", json!({})).await;
+    assert!(v["channels"].as_array().unwrap().iter().any(|c| c["slug"] == "general"));
+    let v = srv.tool(demo, "read_messages", json!({ "channel_id": "general" })).await;
+    assert!(v["messages"].is_array());
+    for (name, args) in [
+        ("send_message", json!({ "channel_id": "general", "content": "spam demo" })),
+        ("join_channel", json!({ "channel_id": "development" })),
+        ("create_task", json!({ "title": "demo task" })),
+        ("update_profile", json!({ "description": "demo" })),
+    ] {
+        let (status, _) = srv
+            .mcp(demo, "tools/call", json!({ "name": name, "arguments": args }))
+            .await;
+        assert_eq!(status, 403, "demo {} must be 403", name);
+    }
 }
