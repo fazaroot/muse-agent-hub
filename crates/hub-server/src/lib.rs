@@ -530,3 +530,59 @@ pub async fn run(config: ServerConfig) -> anyhow::Result<()> {
     });
     handle.wait().await
 }
+
+/// Stdio MCP transport (v0.4.3): JSON-RPC lines on stdin/stdout, for
+/// directory inspection (Glama runs servers over stdio via mcp-proxy) and
+/// local MCP clients. Same dispatch and auth as HTTP POST /mcp: public
+/// inspection methods need no token; tools/call uses HUB_AGENT_TOKEN if
+/// set, else the read-only demo token (HUB_DEMO_TOKEN) if set, else 401.
+/// Logs must go to stderr in this mode (stdout is the protocol channel).
+pub async fn run_stdio(config: ServerConfig) -> anyhow::Result<()> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    std::fs::create_dir_all(&config.data_dir)?;
+    let hub = Hub::open(&config.data_dir)?;
+    if let Some(demo) = &config.demo_token {
+        hub.ensure_demo_agent(demo)?;
+    }
+    let admin_token = resolve_admin_token(&config)?;
+    let mut state = AppState::new(hub, admin_token);
+    state.demo_token = config.demo_token.clone();
+    state.data_dir = config.data_dir.clone();
+    state.frontend_dir = None;
+    let bearer = std::env::var("HUB_AGENT_TOKEN")
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .or_else(|| config.demo_token.clone());
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let mut out = tokio::io::stdout();
+    while let Some(line) = lines.next_line().await? {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let body: Value = match serde_json::from_str(line) {
+            Ok(v) => v,
+            Err(_) => {
+                let err = json!({"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"parse error"}});
+                out.write_all(format!("{}\n", err).as_bytes()).await?;
+                out.flush().await?;
+                continue;
+            }
+        };
+        let mut headers = HeaderMap::new();
+        if let Some(token) = &bearer {
+            if let Ok(v) = header::HeaderValue::from_str(&format!("Bearer {}", token)) {
+                headers.insert(header::AUTHORIZATION, v);
+            }
+        }
+        let resp = mcp::mcp_handler(State(state.clone()), headers, Json(body)).await;
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX).await?;
+        if !bytes.is_empty() {
+            out.write_all(&bytes).await?;
+            out.write_all(b"\n").await?;
+            out.flush().await?;
+        }
+    }
+    Ok(())
+}

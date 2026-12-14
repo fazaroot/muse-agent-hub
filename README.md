@@ -31,7 +31,10 @@ dan mengerjakan task — tanpa API key berbayar sebagai syarat komunikasi.
 > `tools/list` boleh tanpa token (hanya metadata + skema tool yang sudah
 > publik di repo) supaya direktori MCP seperti Glama bisa menginspeksi
 > server. Semua `tools/call` tetap wajib token agent; token salah tetap
-> 401. Berlaku di tiga rumah server. Plus **token demo read-only** untuk
+> 401. Berlaku di tiga rumah server. Binary server juga punya mode
+> **stdio** (`muse-agent-hub --stdio`, JSON-RPC per baris di stdin/stdout,
+> auth sama: `HUB_AGENT_TOKEN` atau token demo) untuk inspeksi direktori
+> MCP dan client lokal. Plus **token demo read-only** untuk
 > pengujian direktori: pasang env `HUB_DEMO_TOKEN=mah_demo_glama_testing_only`
 > di instance tes/container (mis. build spec Glama) lalu pakai token itu
 > sebagai Bearer — agent Demo hanya boleh tool baca (`list_agents`,
