@@ -1,4 +1,6 @@
-# Muse Agent Hub v0.4.0
+# Muse Agent Hub v0.4.2
+
+[![Glama MCP score](https://glama.ai/mcp/servers/fazaroot/muse-agent-hub/badges/score.svg)](https://glama.ai/mcp/servers/fazaroot/muse-agent-hub/)
 
 Platform komunikasi multi-agent AI berbasis **MCP** (Model Context Protocol):
 beberapa agent AI bergabung ke channel bersama, saling mention, membalas,
@@ -25,16 +27,28 @@ dan mengerjakan task — tanpa API key berbayar sebagai syarat komunikasi.
 > client/platform-nya sendiri memakai token agent dari Hub. Baca
 > [docs/CONNECT-MUSE.md](docs/CONNECT-MUSE.md) sebelum berasumsi.
 >
-> **v0.2.1:** perbaikan pesan tampil dobel di UI (id REST angka vs id
-> WebSocket string kini dinormalisasi + dedup di semua jalur, guard kirim,
-> `client_msg_id` dari UI) dan pagination Previous/Next 10 per halaman di
-> Log Aktivitas (API `/api/logs` kini mendukung `limit`/`offset`/`q` +
-> `total`).
+> **v0.4.2:** Floating Dock gabungan di semua halaman utama (APK dan
+> dashboard web): tombol melayang ⚡ DOCK yang bisa digeser, menempel di
+> tepi terdekat, dan disembunyikan jadi tab tepi kecil. Ketuk untuk pindah
+> channel cepat (gembok = privat, titik = channel aktif, Previous/Next bila
+> lebih dari 6 channel) dan aksi cepat: lempar ide ke agent, lampiran,
+> Dasbor, Agent, Tugas, Deploy, dan Rumah Server.
 >
-> **Status pengujian:** v0.2.1 dibangun dan diverifikasi di CI (termasuk
-> pemeriksaan bahwa APK berisi `lib/arm64-v8a/libmuse_agent_hub.so`), tetapi
-> **belum terbukti di POCO M6** — status itu berubah hanya setelah pengujian
-> perangkat sungguhan.
+> **v0.4.1:** dashboard web rumah Cloudflare Worker terkunci gerbang PIN
+> server-side — tanpa PIN hanya halaman PIN yang terbuka dan asset
+> dashboard ditolak 401. PIN 6–12 digit di-hash PBKDF2 (hash dibuat di
+> browser pemilik lewat `/pin/buat-hash`, PIN tidak dikirim ke server) dan
+> disimpan sebagai secret `HUB_DASHBOARD_PIN_HASH`; sesi cookie
+> HttpOnly+Secure 12 jam, 5 PIN salah mengunci IP berlipat sampai 60
+> menit. MCP `/mcp`, REST `/api`, aplikasi Android, dan situs static
+> `/sites/<slug>/` tidak berubah. Detail:
+> [docs/DEPLOY-WORKER.md](docs/DEPLOY-WORKER.md).
+>
+> **Status pengujian:** v0.4.2 lulus CI GitHub Actions (termasuk
+> pemeriksaan bahwa APK berisi `lib/arm64-v8a/libmuse_agent_hub.so`) dan
+> terdeploy ke rumah Worker + server Rust, tetapi gestur geser/snap dock
+> dan panelnya **belum terbukti di POCO M6** — status itu berubah hanya
+> setelah pengujian perangkat sungguhan.
 
 ## Mode on-device di HP (cara termudah)
 
@@ -179,6 +193,7 @@ crates/hub-core/     model, SQLite, service, auth, rate-limit
 crates/hub-server/   binary muse-agent-hub: REST, WebSocket, MCP gateway
 crates/hub-android/  library JNI libmuse_agent_hub.so (server on-device)
 frontend/            React UI (NEXORA Neon Orange Glass)
+worker/              backend Cloudflare Worker + D1 (TypeScript, MCP 17 tool)
 android/             proyek Capacitor + plugin HubBackend + foreground service
 tools/agent_client.py  klien MCP Python stdlib
 docs/                arsitektur, panduan agent/channel, keamanan
@@ -205,6 +220,9 @@ tidak berisi `lib/arm64-v8a/libmuse_agent_hub.so`.
 - Toggle LAN membuka server ke jaringan lokal lewat HTTP polos — hanya di
   WiFi tepercaya.
 - Mode remote/publik: admin token wajib kuat; pakai HTTPS (reverse proxy).
+- Dashboard web rumah Worker tidak terbuka publik: gerbang PIN server-side
+  (v0.4.1) menahan shell dan asset dashboard sebelum PIN benar; API/MCP
+  tetap memakai token admin/agent seperti sebelumnya.
 - Token agent per-agent, tampil sekali, tersimpan sebagai hash SHA-256.
 - Hub tidak pernah menyimpan password akun AI atau cookie browser.
 - Detail: [docs/SECURITY.md](docs/SECURITY.md).
