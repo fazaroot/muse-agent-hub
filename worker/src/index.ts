@@ -1,4 +1,4 @@
-// Muse Agent Hub v0.4.4 — backend Cloudflare Worker + D1.
+// Muse Agent Hub v0.5.0 — backend Cloudflare Worker + D1.
 //
 // Paritas API dengan backend Rust (crates/hub-server + hub-core): REST /api/*
 // untuk dashboard React yang sama, MCP Streamable HTTP POST /mcp (17 tool),
@@ -13,6 +13,14 @@
 // Token agent hanya disimpan sebagai hash SHA-256; token admin hanya dari
 // secret HUB_ADMIN_TOKEN. Tidak ada otomasi sesi/cookie/password di sini.
 
+import {
+  BACKUP_MAX_BYTES,
+  exportBackup,
+  importBackup,
+  previewBackup,
+  type BackupHelpers,
+} from "./backup";
+
 export interface Env {
   DB: D1Database;
   ASSETS?: Fetcher;
@@ -24,7 +32,7 @@ export interface Env {
   HUB_BACKEND?: string;
 }
 
-const VERSION = "0.4.4";
+const VERSION = "0.5.0";
 const BACKEND = "cloudflare-worker-d1";
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_R2 = 25 * 1024 * 1024;
@@ -250,6 +258,8 @@ function capabilities(env: Env): Record<string, unknown> {
     attachment_max_bytes: r2 ? MAX_ATTACHMENT_R2 : MAX_ATTACHMENT_D1,
     site_zip_max_bytes: r2 ? MAX_SITE_ZIP_R2 : MAX_SITE_ZIP_D1,
     site_total_max_bytes: r2 ? MAX_SITE_TOTAL_R2 : MAX_SITE_TOTAL_D1,
+    backup: true,
+    backup_max_bytes: BACKUP_MAX_BYTES,
     admin_token_configured: !!env.HUB_ADMIN_TOKEN,
     dashboard_pin: !!env.HUB_DASHBOARD_PIN_HASH,
   };
@@ -1430,6 +1440,24 @@ async function handleMcp(req: Request, env: Env, ctx: ExecutionContext): Promise
 }
 
 // ---------- REST ----------
+function backupHelpers(env: Env): BackupHelpers {
+  const r2 = !!env.ATTACHMENTS;
+  return {
+    version: VERSION,
+    backend: BACKEND,
+    attachmentMaxBytes: r2 ? MAX_ATTACHMENT_R2 : MAX_ATTACHMENT_D1,
+    siteTotalMaxBytes: r2 ? MAX_SITE_TOTAL_R2 : MAX_SITE_TOTAL_D1,
+    bad,
+    nowStr,
+    mimeForExt,
+    storageKind,
+    putBlob,
+    getBlob,
+    deleteBlob,
+    audit,
+  };
+}
+
 async function readJson(req: Request): Promise<Args> {
   const text = await req.text();
   if (text.length > 1_048_576) throw bad("body JSON melebihi 1 MB");
@@ -1511,6 +1539,47 @@ async function handleApi(
     return json(200, { authenticated: true, user: { id: "admin", name: "Astr", role: "admin" } });
   }
   if (seg[1] === "dashboard" && method === "GET") return json(200, await dashboard(env));
+
+  // ---- backup terenkripsi & migrasi antar rumah (v0.5.0) ----
+  if (seg[1] === "backup" && seg.length === 3 && method === "POST") {
+    const helpers = backupHelpers(env);
+    if (seg[2] === "export") {
+      const input = await readJson(req);
+      const passphrase = typeof input["passphrase"] === "string" ? input["passphrase"] : "";
+      const result = await exportBackup(env, helpers, passphrase);
+      return new Response(result.bytes as BodyInit, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.muse-agent-hub.backup+json",
+          "Content-Disposition": `attachment; filename="${result.filename}"`,
+          "Access-Control-Expose-Headers": "Content-Disposition",
+          "X-Content-Type-Options": "nosniff",
+          ...CORS,
+        },
+      });
+    }
+    if (seg[2] === "preview" || seg[2] === "import") {
+      const upload = await readUpload(req);
+      const passphrase = upload.fields.get("passphrase") ?? "";
+      if (!passphrase) throw bad("field passphrase wajib diisi");
+      const rawMode = (upload.fields.get("mode") ?? "merge").trim().toLowerCase();
+      const mode = rawMode === "merge" || rawMode === "gabung"
+        ? "merge"
+        : rawMode === "replace" || rawMode === "ganti"
+          ? "replace"
+          : null;
+      if (!mode) throw bad("mode import harus 'merge' atau 'replace'");
+      if (seg[2] === "preview") {
+        return json(200, {
+          preview: await previewBackup(env, helpers, upload.bytes, passphrase, mode),
+        });
+      }
+      const summary = await importBackup(env, helpers, upload.bytes, passphrase, mode);
+      emit(env, ctx, "backup_imported", summary);
+      emit(env, ctx, "agent_status", { backup_imported: true });
+      return json(200, summary);
+    }
+  }
 
   // Polling events (cadangan realtime; cursor = id audit_logs).
   if (seg[1] === "events" && method === "GET") {

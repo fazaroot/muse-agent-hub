@@ -35,7 +35,23 @@ pub struct LimitQuery {
 pub async fn health(State(state): State<AppState>) -> Response {
     json_ok(
         StatusCode::OK,
-        json!({ "status": "ok", "version": VERSION, "uptime_secs": state.uptime_secs() }),
+        json!({
+            "status": "ok",
+            "version": VERSION,
+            "backend": "rust",
+            "uptime_secs": state.uptime_secs(),
+            "capabilities": {
+                "attachments": true,
+                "static_deploy": true,
+                "avatar_upload": true,
+                "mcp": true,
+                "realtime": "websocket",
+                "backup": true,
+                "backup_max_bytes": crate::backup::BACKUP_MAX_BYTES,
+                "attachment_max_bytes": 25 * 1024 * 1024,
+                "site_total_max_bytes": 50 * 1024 * 1024
+            }
+        }),
     )
 }
 

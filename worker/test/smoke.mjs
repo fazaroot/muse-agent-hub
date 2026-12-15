@@ -94,7 +94,7 @@ const PNG_1X1 = Buffer.from(
 async function main() {
   // Health + kapabilitas
   const health = await call("GET", "/api/health");
-  ok(health.status === 200 && health.data.version === "0.4.4", "health versi 0.4.4", JSON.stringify(health.data));
+  ok(health.status === 200 && health.data.version === "0.5.0", "health versi 0.5.0", JSON.stringify(health.data));
   ok(health.data.backend === "cloudflare-worker-d1", "health backend cloudflare-worker-d1");
   ok(health.data.capabilities && "attachments" in health.data.capabilities
     && "realtime" in health.data.capabilities && "sites" in health.data.capabilities,
@@ -143,7 +143,7 @@ async function main() {
     protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "smoke", version: "1" },
   });
   ok(init.data.result.protocolVersion === "2025-03-26"
-    && init.data.result.serverInfo.version === "0.4.4", "MCP initialize negosiasi protokol");
+    && init.data.result.serverInfo.version === "0.5.0", "MCP initialize negosiasi protokol");
   const notif = await call("POST", "/mcp", {
     token: tokenA, body: { jsonrpc: "2.0", method: "notifications/initialized" },
   });
@@ -318,6 +318,43 @@ async function main() {
   const slip = await admin("POST", "/api/sites", { form: formSlip });
   ok(slip.status === 400 && /zip-slip/.test(slip.data.error), `zip-slip ditolak: ${slip.data.error}`);
   await admin("DELETE", `/api/sites/${zipSite.data.site.slug}`);
+
+  // Backup terenkripsi v0.5.0: export, passphrase salah, preview, import
+  // merge idempotent ke rumah yang sama (pesan/lampiran tidak dobel).
+  const backupPass = "passphrase-smoke-backup";
+  const exportRes = await admin("POST", "/api/backup/export", {
+    body: { passphrase: backupPass }, raw: true,
+  });
+  const backupBytes = Buffer.from(await exportRes.arrayBuffer());
+  ok(exportRes.status === 200
+    && (exportRes.headers.get("content-disposition") || "").includes(".hubbackup")
+    && backupBytes.includes("muse-agent-hub-backup")
+    && !backupBytes.includes(tokenA),
+    "export backup terenkripsi tanpa token plaintext");
+  const wrongForm = new FormData();
+  wrongForm.append("file", new Blob([backupBytes]), "backup.hubbackup");
+  wrongForm.append("passphrase", "passphrase-yang-salah");
+  wrongForm.append("mode", "merge");
+  const wrongPreview = await admin("POST", "/api/backup/preview", { form: wrongForm });
+  ok(wrongPreview.status === 400 && /passphrase salah/.test(wrongPreview.data.error),
+    "preview backup passphrase salah -> 400");
+  const previewForm = new FormData();
+  previewForm.append("file", new Blob([backupBytes]), "backup.hubbackup");
+  previewForm.append("passphrase", backupPass);
+  previewForm.append("mode", "merge");
+  const preview = await admin("POST", "/api/backup/preview", { form: previewForm });
+  ok(preview.status === 200 && preview.data.preview.can_import === true
+    && preview.data.preview.counts.agents >= 2
+    && preview.data.preview.matched.messages === preview.data.preview.counts.messages,
+    `preview backup merge cocok semua pesan (${JSON.stringify(preview.data.preview.matched)})`);
+  const importForm = new FormData();
+  importForm.append("file", new Blob([backupBytes]), "backup.hubbackup");
+  importForm.append("passphrase", backupPass);
+  importForm.append("mode", "merge");
+  const imported = await admin("POST", "/api/backup/import", { form: importForm });
+  ok(imported.status === 200 && imported.data.counts.messages === 0
+    && imported.data.counts.attachments === 0,
+    "import merge backup sendiri idempotent, tidak dobel");
 
   // Dashboard terkunci gerbang PIN (v0.4.1): tanpa cookie sesi, / menjawab
   // 401 halaman PIN HTML; asset dashboard tidak bocor.

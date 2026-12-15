@@ -51,3 +51,15 @@ test('Pengaturan v0.4.0: kartu 3 rumah server min-w-0, alamat break-all', () => 
   assert.match(settings, /glass min-w-0 mt-5 space-y-4 p-5/);
   assert.match(settings, /min-w-0 rounded-xl border p-3/);
 });
+
+test('Pengaturan v0.5.0: Health Center dan Backup & Migrasi min-w-0', () => {
+  const settings = read('../pages/Settings.tsx');
+  assert.match(settings, /Health Center 3 Rumah/);
+  assert.match(settings, /Backup & Migrasi Antar Rumah/);
+  assert.match(settings, /grid w-full min-w-0 gap-3/);
+  assert.match(settings, /grid grid-cols-2 gap-2 sm:grid-cols-4/);
+  assert.match(settings, /break-all text-sm leading-relaxed text-muted/);
+  assert.match(settings, /1\. Preview import/);
+  assert.match(settings, /2\. Unduh rollback rumah ini/);
+  assert.match(settings, /3\. Import gabung/);
+});

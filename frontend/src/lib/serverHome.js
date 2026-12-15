@@ -12,7 +12,7 @@
  * modul ini hanya memutuskan hasil migrasi & interpretasi health.
  */
 
-export const APP_VERSION = '0.4.2';
+export const APP_VERSION = '0.5.0';
 
 /** Alamat server lokal tertanam di APK. */
 export const ONDEVICE_URL = 'http://127.0.0.1:8787';
@@ -228,6 +228,7 @@ function pickBool(caps, keys) {
  *   staticDeploy: boolean|null,   // deploy situs static
  *   avatarUpload: boolean|null,   // upload file avatar agent
  *   mcp: boolean|null,            // endpoint MCP
+ *   backup: boolean|null,         // backup terenkripsi antar rumah
  *   realtime: 'websocket'|'polling'|'none'|null,
  * }
  */
@@ -243,6 +244,7 @@ export function normalizeCapabilities(health) {
       staticDeploy: null,
       avatarUpload: null,
       mcp: null,
+      backup: null,
       realtime: null,
     };
   }
@@ -279,6 +281,7 @@ export function normalizeCapabilities(health) {
     ]),
     avatarUpload: pickBool(caps, ['avatar_upload', 'avatarUpload', 'avatars']),
     mcp: pickBool(caps, ['mcp']),
+    backup: pickBool(caps, ['backup', 'encrypted_backup']),
     realtime,
   };
 }
@@ -307,6 +310,7 @@ export function capabilityRows(health) {
   boolRow('staticDeploy', 'Deploy situs static', caps.staticDeploy);
   boolRow('avatarUpload', 'Upload avatar agent', caps.avatarUpload);
   boolRow('mcp', 'Endpoint MCP', caps.mcp);
+  boolRow('backup', 'Backup terenkripsi', caps.backup);
   if (caps.realtime !== null) {
     rows.push({
       key: 'realtime',

@@ -100,14 +100,14 @@ fn is_plain_filename(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
 }
 
-struct Upload {
-    filename: String,
-    bytes: Vec<u8>,
-    fields: HashMap<String, String>,
+pub(crate) struct Upload {
+    pub(crate) filename: String,
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) fields: HashMap<String, String>,
 }
 
 /// Baca multipart: satu field file bernama "file" + field teks lain.
-async fn read_upload(mut multipart: Multipart) -> Result<Upload, Response> {
+pub(crate) async fn read_upload(mut multipart: Multipart) -> Result<Upload, Response> {
     let mut file: Option<(String, Vec<u8>)> = None;
     let mut fields = HashMap::new();
     while let Some(field) = multipart

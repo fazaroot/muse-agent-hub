@@ -12,6 +12,7 @@
 //! - No AI-provider passwords or browser cookies are stored anywhere.
 //! - `browser_session_status` defaults to "unknown" and is never claimed.
 
+mod backup;
 mod comms;
 mod db;
 mod error;
@@ -19,6 +20,11 @@ mod files;
 mod models;
 mod service;
 
+pub use backup::{
+    validate_backup_payload, BackupData, BackupFile, BackupFileInput, BackupImportPlan,
+    BackupMode, BackupPayload, BackupTargetLimits, PlannedFileWrite, BACKUP_FORMAT,
+    BACKUP_VERSION,
+};
 pub use comms::PostMessage;
 pub use error::{HubError, HubResult};
 pub use files::NewAttachment;

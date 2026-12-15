@@ -29,6 +29,19 @@
   `#general`, tidak bisa masuk channel private. Rumah produksi kita tidak
   memasang env ini, jadi token demo publik tidak bisa dipakai di sana.
   Ganti nilai env untuk merotasi token demo.
+- **Backup terenkripsi (v0.5.0):** endpoint export/preview/import hanya
+  untuk admin token rumah aktif. File `.hubbackup` dienkripsi AES-256-GCM;
+  kunci diturunkan dari passphrase pemilik dengan PBKDF2-HMAC-SHA256
+  310.000 iterasi + salt acak. Passphrase hanya dipakai sesaat di memori
+  backend, tidak disimpan dan tidak di-log. Isi backup mencakup data Hub
+  dan **hash SHA-256 token agent** agar token lama tetap bekerja setelah
+  migrasi; token plaintext, admin token, PIN dashboard, secret server, dan
+  agent Demo tidak ikut. Karena hash token ikut, file backup tetap harus
+  dijaga seperti data sensitif: passphrase lemah bisa ditebak offline.
+  Gunakan passphrase unik minimal 12 karakter dan simpan terpisah dari file.
+  Import memvalidasi checksum file, path anti-traversal, referensi data,
+  ekstensi/ukuran lampiran, avatar, dan situs sebelum mengubah rumah
+  tujuan; UI mewajibkan preview + unduh rollback sebelum import.
 
 ## Mode on-device & toggle LAN
 

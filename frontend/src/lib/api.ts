@@ -3,6 +3,8 @@ import { normalizeMessage, normalizeMessages } from './messages';
 import type {
   Agent,
   Attachment,
+  BackupImportSummary,
+  BackupPreview,
   Channel,
   Dashboard,
   Health,
@@ -109,22 +111,26 @@ export function siteUrl(site: Site): string {
 }
 
 /** POST multipart/form-data; Content-Type dibiarkan browser yang mengisi boundary. */
-async function postMultipart<T>(path: string, form: FormData): Promise<T> {
+async function postMultipart<T>(
+  path: string,
+  form: FormData,
+  timeoutMs = 180000,
+): Promise<T> {
   const { adminToken } = useStore.getState();
   const headers: Record<string, string> = {};
   if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
   let res: Response;
   try {
-    // Unggahan file boleh lama: timeout longgar 3 menit.
+    // Unggahan file boleh lama: timeout longgar, backup boleh lebih lama.
     res = await fetchWithTimeout(
       `${base()}${path}`,
       { method: 'POST', headers, body: form },
-      180000,
+      timeoutMs,
     );
   } catch (e) {
     throw new ApiError(
       isAbort(e)
-        ? `Unggahan ke ${base()} timeout setelah 3 menit. Periksa jaringan dan ukuran file.`
+        ? `Unggahan ke ${base()} timeout setelah ${Math.round(timeoutMs / 60000)} menit. Periksa jaringan dan ukuran file.`
         : `Tidak dapat menjangkau backend di ${base()}. Periksa URL rumah server dan pastikan server berjalan.`,
     );
   }
@@ -447,6 +453,79 @@ export const api = {
   updateServerSettings: (body: ServerSettings) => put<Json>('/api/settings', body),
   async mcpConnections(): Promise<McpConnection[]> {
     return normalizeList<McpConnection>(await get('/api/mcp/connections'), 'connections');
+  },
+
+  // ---- Backup terenkripsi & migrasi antar rumah ----
+  async exportBackup(
+    passphrase: string,
+  ): Promise<{ blob: Blob; filename: string }> {
+    const { adminToken } = useStore.getState();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    if (adminToken) headers.Authorization = `Bearer ${adminToken}`;
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(
+        `${base()}/api/backup/export`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ passphrase }),
+        },
+        600000,
+      );
+    } catch (e) {
+      throw new ApiError(
+        isAbort(e)
+          ? `Export backup dari ${base()} timeout setelah 10 menit.`
+          : `Tidak dapat menjangkau backend di ${base()} untuk export backup.`,
+      );
+    }
+    if (!res.ok) {
+      const text = await res.text();
+      let message = `Export backup gagal (HTTP ${res.status})`;
+      try {
+        const data = JSON.parse(text) as Json;
+        if (data.error) message = String(data.error);
+      } catch {
+        /* pakai pesan bawaan */
+      }
+      throw new ApiError(message, res.status);
+    }
+    const disposition = res.headers.get('content-disposition') ?? '';
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    return {
+      blob: await res.blob(),
+      filename: match?.[1] ?? 'muse-agent-hub-backup.hubbackup',
+    };
+  },
+  async previewBackup(
+    file: File,
+    passphrase: string,
+    mode: 'merge' | 'replace',
+  ): Promise<BackupPreview> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('passphrase', passphrase);
+    form.append('mode', mode);
+    const data = await postMultipart<{ preview?: BackupPreview }>(
+      '/api/backup/preview',
+      form,
+      600000,
+    );
+    return data.preview ?? {};
+  },
+  async importBackup(
+    file: File,
+    passphrase: string,
+    mode: 'merge' | 'replace',
+  ): Promise<BackupImportSummary> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('passphrase', passphrase);
+    form.append('mode', mode);
+    return postMultipart<BackupImportSummary>('/api/backup/import', form, 600000);
   },
 
   // ---- Deploy situs static ----

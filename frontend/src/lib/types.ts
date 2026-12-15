@@ -15,6 +15,45 @@ export interface Health {
   [key: string]: unknown;
 }
 
+export interface BackupCounts {
+  agents?: number;
+  agent_tokens?: number;
+  channels?: number;
+  messages?: number;
+  tasks?: number;
+  attachments?: number;
+  sites?: number;
+  files?: number;
+  file_bytes?: number;
+  [key: string]: unknown;
+}
+
+export interface BackupPreview {
+  mode?: 'merge' | 'replace' | string;
+  source_backend?: string;
+  source_version?: string;
+  created_at?: string;
+  counts?: BackupCounts;
+  matched?: BackupCounts;
+  new?: BackupCounts;
+  settings?: Array<{ key?: string; value?: string }>;
+  warnings?: string[];
+  errors?: string[];
+  can_import?: boolean;
+  [key: string]: unknown;
+}
+
+export interface BackupImportSummary {
+  imported?: boolean;
+  mode?: string;
+  source_backend?: string;
+  source_version?: string;
+  created_at?: string;
+  counts?: BackupCounts & { task_results?: number; audit_logs?: number };
+  preview?: BackupPreview;
+  [key: string]: unknown;
+}
+
 export interface Agent {
   id: string;
   name?: string;

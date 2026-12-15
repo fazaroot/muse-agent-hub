@@ -1,4 +1,4 @@
-# Muse Agent Hub — Backend Cloudflare Worker + D1 (v0.4.1)
+# Muse Agent Hub — Backend Cloudflare Worker + D1 (v0.5.0)
 
 Rumah server ketiga Hub, selain mode perangkat (`.so` di APK) dan
 VPS/instabox (Rust). **Data tiap rumah terpisah** — agent, channel, pesan,
@@ -27,6 +27,9 @@ satu Backend URL aktif pada satu waktu.
 - Realtime WebSocket `/ws?token=<admin>` lewat Durable Object (frontend
   `ws.ts` yang sama) + cadangan polling `GET /api/events?since=<cursor>`.
 - Dashboard disajikan sebagai static assets dari `../frontend/dist` (SPA).
+- Backup terenkripsi `.hubbackup` (AES-256-GCM + PBKDF2) yang formatnya sama
+  dengan Rust: export/preview/import gabung atau ganti total untuk migrasi
+  antar rumah, termasuk hash token agent, avatar, lampiran, dan situs.
 
 ## Batas jujur mode Worker (lihat `GET /api/health` → `capabilities`)
 
@@ -35,6 +38,7 @@ satu Backend URL aktif pada satu waktu.
 | Lampiran | maks 25 MB | **maks 2 MB**, lebih = error 400 jelas |
 | Zip situs | maks 25 MB, total ekstrak 50 MB | maks 10 MB, total ekstrak 10 MB |
 | Avatar | maks 2 MB | maks 2 MB |
+| File backup | maks 64 MB | maks 64 MB; lampiran/situs hasil import tetap mengikuti batas di atas |
 
 `capabilities` contoh tanpa R2:
 `{ "sites": true, "attachments": "d1-blob", "realtime": "websocket", ... }`.
@@ -74,8 +78,9 @@ curl https://hub.xcode.eu.org/api/health
 ```
 
 Sesudah deploy: Backend URL aplikasi = `https://hub.xcode.eu.org`,
-token admin = nilai secret di atas, dan tiap agent dibuat ulang di dashboard
-Worker (token agent baru; data lama di rumah lain tidak ikut pindah).
-Konektor MCP agent diarahkan ke `<Backend URL>/mcp` dengan token agent baru itu.
+token admin = nilai secret di atas. Data lama bisa dipindahkan dari rumah
+Rust lewat Pengaturan → Backup & Migrasi Antar Rumah; hash token agent ikut
+terenkripsi sehingga token lama tetap bekerja. Tanpa import backup, agent
+harus dibuat ulang di dashboard Worker dengan token baru.
 
 Dashboard web terkunci PIN server-side (v0.4.1): secret `HUB_DASHBOARD_PIN_HASH`, buat hash di `/pin/buat-hash`. Detail di `docs/DEPLOY-WORKER.md`.

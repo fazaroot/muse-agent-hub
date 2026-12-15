@@ -6,6 +6,7 @@
 //! HUB_FRONTEND_DIR (default frontend/dist; set empty to disable static
 //! frontend serving, e.g. on-device where the APK bundles the UI).
 
+mod backup;
 mod mcp;
 mod rest;
 mod uploads;
@@ -90,6 +91,12 @@ pub fn build_app(state: AppState) -> Router {
         )
         .route("/api/sites", post(uploads::create_site))
         .layer(axum::extract::DefaultBodyLimit::max(30 * 1024 * 1024));
+    let backup_routes = Router::new()
+        .route("/api/backup/preview", post(backup::preview_backup))
+        .route("/api/backup/import", post(backup::import_backup))
+        .layer(axum::extract::DefaultBodyLimit::max(
+            backup::BACKUP_MAX_BYTES + 1024 * 1024,
+        ));
     Router::new()
         .route("/api/health", get(rest::health))
         .route("/api/auth/check", get(rest::auth_check))
@@ -138,6 +145,7 @@ pub fn build_app(state: AppState) -> Router {
         .route("/api/tasks/{id}/report", get(rest::task_report))
         .route("/api/logs", get(rest::list_logs))
         .route("/api/settings", get(rest::get_settings).put(rest::put_settings))
+        .route("/api/backup/export", post(backup::export_backup))
         .route("/api/mcp/connections", get(rest::list_connections))
         .route("/api/sites", get(uploads::list_sites))
         .route("/api/sites/{slug}", delete(uploads::delete_site))
@@ -148,6 +156,7 @@ pub fn build_app(state: AppState) -> Router {
         .route("/mcp", post(mcp::mcp_handler))
         .route("/ws", get(ws_handler))
         .merge(upload_routes)
+        .merge(backup_routes)
         .fallback(static_fallback)
         .layer(axum::extract::DefaultBodyLimit::max(1_048_576))
         .layer(CorsLayer::permissive())

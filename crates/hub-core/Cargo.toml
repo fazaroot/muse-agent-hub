@@ -15,5 +15,6 @@ uuid.workspace = true
 # database requirement, and `bundled` avoids a system libsqlite3 dependency.
 rusqlite = { version = "0.32", features = ["bundled"] }
 sha2 = "0.10"
+base64 = "0.22"
 rand = "0.8"
 thiserror = "2"
